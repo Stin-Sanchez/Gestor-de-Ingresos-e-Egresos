@@ -3,10 +3,9 @@ using GestorIngresosEgresos.Api.Repository;
 
 namespace GestorIngresosEgresos.Api.Services;
 
-public class GastoService(GastoRepository repo, PeriodoService periodos, PresupuestoRepository presRepo, CategoriaRepository catRepo, DeudaRepository deudaRepo)
+public class GastoService(GastoRepository repo, PeriodoService periodos, PresupuestoRepository presRepo, CategoriaService categorias, DeudaRepository deudaRepo)
 {
     public List<Gasto> ObtenerPorPeriodo(int usuarioId, int periodoId) => repo.ObtenerPorPeriodo(usuarioId, periodoId);
-    public List<CategoriaGasto> ObtenerCategorias() => catRepo.ObtenerTodas();
 
     public Gasto Guardar(int usuarioId, Gasto g)
     {
@@ -16,6 +15,7 @@ public class GastoService(GastoRepository repo, PeriodoService periodos, Presupu
         if (string.IsNullOrWhiteSpace(g.Descripcion))
             throw new ArgumentException("La descripcion es obligatoria.");
         if (g.Fecha == default) g.Fecha = DateTime.Today;
+        categorias.ExigirPropia(usuarioId, g.CategoriaId);
         return repo.Guardar(g);
     }
 
@@ -34,6 +34,7 @@ public class GastoService(GastoRepository repo, PeriodoService periodos, Presupu
         if (string.IsNullOrWhiteSpace(g.Descripcion))
             throw new ArgumentException("La descripcion es obligatoria.");
 
+        categorias.ExigirPropia(usuarioId, g.CategoriaId);
         ValidarContraConsumos(g);
         repo.Actualizar(usuarioId, g);
     }

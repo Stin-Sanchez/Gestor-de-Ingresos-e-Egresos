@@ -124,44 +124,90 @@ async function mensajeEntrante(body) {
   const m = texto.match(/^(\d+(?:[.,]\d{1,2})?)\s+(.+)$/);
   if (!m) {
     await enviar('Esto entiendo:\n' +
-      '• *50 tacos #caprichos* → anoto el gasto en ese sobre\n' +
+      '• *4 taxi* o *20 mano de obra #hogar* → anoto el egreso (si nombras un sobre, sale de ahí)\n' +
       '• *saldo* → cuánto entró, gastaste y te queda\n' +
       '• *sobres* → cómo vas en cada sobre\n' +
       'Agrega el mes para ver otro periodo: *saldo noviembre*.');
     return 'ayuda';
   }
-  const { sobres } = await sobresActuales();
   const monto = Number(m[1].replace(',', '.'));
-  let descripcion = m[2].replace(/#\S+/g, '').trim();
+  const tag = normal((m[2].match(/#(\S+)/) || [])[1] || '');
+  const descripcion = m[2].replace(/#\S+/g, '').trim();
+  // Con #tag manda el tag; sin tag, cualquier palabra que empiece igual que el nombre.
+  const palabras = tag ? [tag] : normal(descripcion).split(/\s+/).filter(p => p.length >= 3);
+  const coincide = nombre => palabras.some(p => normal(nombre).startsWith(p));
 
-  // El sobre sale del #tag o, si no hay, de alguna palabra que empiece igual que su titulo.
-  const tag = (m[2].match(/#(\S+)/) || [])[1];
-  const palabras = tag ? [normal(tag)] : normal(m[2]).split(/\s+/).filter(p => p.length >= 3);
-  const candidatos = sobres.filter(s => palabras.some(p => normal(s.titulo).startsWith(p)));
+  const periodo = await api('GET', '/periodos/actual');
+  const [sobres, categorias] = await Promise.all([
+    api('GET', `/periodos/${periodo.id}/sobres`), api('GET', '/categorias')]);
 
-  if (candidatos.length !== 1) {
-    await enviar((candidatos.length ? '¿En cuál sobre?' : 'No sé a qué sobre va.') +
-      ' Agrega el sobre con #:\n' +
-      (candidatos.length ? candidatos : sobres).map(s => `• #${normal(s.titulo).split(' ')[0]} (${s.titulo})`).join('\n'));
-    return 'sin sobre';
+  // 1. Si nombra un sobre, se descuenta del sobre.
+  const enSobre = sobres.filter(s => coincide(s.titulo));
+  if (enSobre.length === 1) return registrar(() => consumo(enSobre[0], monto, descripcion || enSobre[0].titulo));
+
+  // 2. Si no, egreso directo: categoria por nombre ("#hogar", "3 recarga")...
+  let cats = enSobre.length ? [] : categorias.filter(c => coincide(c.nombre));
+  // 3. ...o la que usaste la ultima vez para algo parecido ("4 taxi" -> Transporte).
+  if (!cats.length && !enSobre.length && !tag) {
+    const aprendida = await categoriaAprendida(descripcion, categorias);
+    if (aprendida) cats = [aprendida];
   }
-  const sobre = candidatos[0];
-  if (!descripcion) descripcion = sobre.titulo;
+  if (cats.length === 1)
+    return registrar(() => egreso(periodo, cats[0], monto, descripcion || cats[0].nombre));
 
+  const opciones = [
+    ...(enSobre.length ? enSobre : cats.length ? [] : sobres).map(s => `• #${etiqueta(s.titulo)} (sobre ${s.titulo})`),
+    ...(enSobre.length ? [] : cats.length ? cats : categorias).map(c => `• #${etiqueta(c.nombre)}`)];
+  await enviar((enSobre.length || cats.length ? '¿En cuál va?' : 'No sé dónde va.') +
+    ` Repite con el #:\n*${m[1]} ${descripcion} #...*\n\n` + opciones.join('\n'));
+  return 'sin destino';
+}
+
+const etiqueta = nombre => normal(nombre).split(/[\s/]+/)[0];
+
+// Busca en los ultimos 3 periodos un egreso con una palabra en comun y copia su categoria.
+async function categoriaAprendida(descripcion, categorias) {
+  const palabras = normal(descripcion).split(/\s+/).filter(p => p.length >= 4);
+  if (!palabras.length) return null;
+  const recientes = (await api('GET', '/periodos'))
+    .sort((a, b) => b.fechaInicio.localeCompare(a.fechaInicio)).slice(0, 3);
+  for (const p of recientes) {
+    for (const g of await api('GET', `/periodos/${p.id}/gastos`)) {
+      if (g.esSobre || g.esAbono || !g.categoriaId) continue;
+      if (normal(g.descripcion).split(/\s+/).some(w => palabras.includes(w)))
+        return categorias.find(c => c.id === g.categoriaId) ?? null;
+    }
+  }
+  return null;
+}
+
+// 400 = la API lo bloqueo (se pasa del sobre, periodo cerrado...): su mensaje ya lo explica.
+async function registrar(accion) {
   try {
-    const r = await api('POST', `/gastos/${sobre.gastoId}/consumos`,
-      { monto, fecha: $now.toISODate(), descripcion });
-    (memoria.avisados ??= []).push(r.consumo.id);   // el poller no lo vuelve a anunciar
-    const s = await api('GET', `/gastos/${sobre.gastoId}/resumen`);
-    await enviar(`✅ Anotado ${plata(monto)} en *${s.titulo}* (${descripcion}).\n${estado(s)}.` +
-      (r.aviso ? `\n⚠️ ${r.aviso}` : ''));
+    await enviar(await accion());
     return 'registrado';
   } catch (e) {
-    // 400 = la API lo bloqueo (se pasa del sobre, periodo cerrado...): su mensaje ya lo explica.
     if (e.status !== 400) throw e;
     await enviar(`🚫 Bro, no: ${e.message}`);
     return 'bloqueado';
   }
+}
+
+async function consumo(sobre, monto, descripcion) {
+  const r = await api('POST', `/gastos/${sobre.gastoId}/consumos`,
+    { monto, fecha: $now.toISODate(), descripcion });
+  (memoria.avisados ??= []).push(r.consumo.id);   // el poller no lo vuelve a anunciar
+  const s = await api('GET', `/gastos/${sobre.gastoId}/resumen`);
+  return `✅ Anotado ${plata(monto)} en el sobre *${s.titulo}* (${descripcion}).\n${estado(s)}.` +
+    (r.aviso ? `\n⚠️ ${r.aviso}` : '');
+}
+
+async function egreso(periodo, cat, monto, descripcion) {
+  await api('POST', `/periodos/${periodo.id}/gastos`,
+    { monto, fecha: $now.toISODate(), descripcion, categoriaId: cat.id, esSobre: false });
+  const gastos = await api('GET', `/periodos/${periodo.id}/gastos`);
+  const llevas = suma(gastos.filter(g => !g.esSobre && g.categoriaId === cat.id), g => g.monto);
+  return `✅ Anotado ${plata(monto)} en *${cat.nombre}* (${descripcion}).\nEste mes llevas ${plata(llevas)} en ${cat.nombre}.`;
 }
 
 // ── 2. Cada 5 minutos: avisar consumos registrados desde la web ────────────

@@ -5,7 +5,7 @@ const fn = new AsyncFn('$getWorkflowStaticData','$now','DateTime','$','$input', 
 
 // API falsa: un periodo de 30 dias, hoy dia 10
 const now = DateTime.fromISO('2026-12-10T09:00:00');
-let sobres, consumos, nextId, enviados;
+let sobres, consumos, nextId, enviados, egresos;
 function reset() {
   sobres = [
     { gastoId: 1, titulo: 'Caprichos', categoriaNombre: 'Entretenimiento', limite: 200, gastado: 120 },
@@ -14,7 +14,10 @@ function reset() {
   ];
   consumos = { 1: [{ id: 5, monto: 120, descripcion: 'juego' }], 2: [], 3: [{ id: 4, monto: 100, descripcion: 'mercado' }] };
   nextId = 6; enviados = [];
+  egresos = [{ esSobre: false, esAbono: false, monto: 50, categoriaId: 2, categoriaNombre: 'Transporte', descripcion: 'bus' }];
 }
+const categorias = [[1, 'Alimentacion'], [2, 'Transporte'], [3, 'Recargas'], [4, 'Hogar'], [5, 'Servicios basicos'], [6, 'Salud']]
+  .map(([id, nombre]) => ({ id, nombre }));
 const res = s => ({ ...s, disponible: s.limite - s.gastado, porcentaje: s.gastado / s.limite * 100, porcentajeMostrado: Math.floor(s.gastado / s.limite * 100) });
 const helpers = { async httpRequest(o) {
   assert(o.url.includes('/message/') || o.headers['X-Api-Key'] === 'PEGA_AQUI_N8N_API_KEY');
@@ -23,12 +26,19 @@ const helpers = { async httpRequest(o) {
   if (p.startsWith('/message/sendText/')) { enviados.push(o.body.text); return {}; }
   if (p === '/periodos/actual') return ok({ id: 9, nombre: 'Diciembre 2026', fechaInicio: '2026-12-01T00:00:00', fechaFin: '2026-12-30T00:00:00' });
   if (p === '/periodos/9/sobres') return ok(sobres.map(res));
+  if (p === '/categorias') return ok(categorias);
+  if (p === '/periodos/7/gastos') return ok([{ esSobre: false, esAbono: false, monto: 4, categoriaId: 2, descripcion: 'Taxi' }]);
+  if (p === '/periodos/9/gastos' && o.method === 'POST') {
+    egresos.push({ ...o.body, esAbono: false, categoriaNombre: categorias.find(c => c.id === o.body.categoriaId).nombre });
+    return ok({});
+  }
   if (p === '/periodos') return ok([
+    { id: 9, nombre: 'Diciembre 2026', fechaInicio: '2026-12-01T00:00:00', saldoInicial: 0, estado: 'ABIERTO' },
     { id: 7, nombre: 'Noviembre 2025', fechaInicio: '2025-11-01T00:00:00', saldoInicial: 0, estado: 'CERRADO' },
     { id: 8, nombre: 'Noviembre 2026', fechaInicio: '2026-11-01T00:00:00', saldoInicial: 100, estado: 'CERRADO' }]);
   if (p === '/periodos/9/ingresos') return ok([{ monto: 1000 }]);
   if (p === '/periodos/9/gastos') return ok([...sobres.map(s => ({ esSobre: true, monto: s.limite, categoriaNombre: s.categoriaNombre })),
-    { esSobre: false, monto: 50, categoriaNombre: 'Transporte' }]);
+    ...egresos]);
   if (p === '/periodos/8/ingresos') return ok([{ monto: 900 }]);
   if (p === '/periodos/8/gastos') return ok([{ esSobre: false, monto: 300, categoriaNombre: 'Ropa' }]);
   if (p === '/periodos/8/sobres') return ok([]);
@@ -57,7 +67,7 @@ reset();
 assert.equal(await run('Cada 5 min'), '0 avisos'); assert.equal(enviados.length, 0);
 // registro por whatsapp con palabra
 assert.equal(await run('WhatsApp entrante', msg('30 tacos #capri')), 'registrado');
-assert.match(enviados[0], /Anotado \$30\.00 en \*Caprichos\* \(tacos\)/);
+assert(enviados[0].includes('Anotado $30.00 en el sobre *Caprichos* (tacos)'), enviados[0]);
 // el poller no lo repite
 assert.equal(await run('Cada 5 min'), '0 avisos');
 // consumo desde la web: el poller avisa
@@ -68,7 +78,7 @@ assert.equal(await run('WhatsApp entrante', msg('45,00 agua')), 'registrado');
 // se pasa del sobre: bloqueado
 assert.equal(await run('WhatsApp entrante', msg('500 #caprichos')), 'bloqueado'); assert.match(enviados[0], /^🚫/);
 // sin sobre reconocible
-assert.equal(await run('WhatsApp entrante', msg('10 cosas raras')), 'sin sobre'); assert.match(enviados[0], /#caprichos/);
+assert.equal(await run('WhatsApp entrante', msg('10 cosas raras')), 'sin destino'); assert.match(enviados[0], /#caprichos/);
 // otro numero / mensaje propio / @lid con numero alterno
 assert.equal(await run('WhatsApp entrante', msg('10 #comida', { remoteJid: '51000000000@s.whatsapp.net' })), 'ignorado');
 assert.equal(await run('WhatsApp entrante', msg('10 #comida', { fromMe: true })), 'ignorado');
@@ -90,4 +100,18 @@ assert(enviados[0].includes('Noviembre 2026* (cerrado)'), 'Noviembre 2026* (cerr
 assert(enviados[0].includes('Te queda: $700.00'), 'Te queda: $700.00');
 assert.equal(await run('WhatsApp entrante', msg('sobres noviembre')), 'sobres'); assert.match(enviados[0], /no tiene sobres/);
 assert.equal(await run('WhatsApp entrante', msg('saldo marzo')), 'sin periodo');
+reset();
+// egreso directo: categoria aprendida del historial ("Taxi" -> Transporte)
+assert.equal(await run('WhatsApp entrante', msg('4 taxi')), 'registrado');
+assert(enviados[0].includes('Anotado $4.00 en *Transporte* (taxi)') && enviados[0].includes('llevas $54.00 en Transporte'), enviados[0]);
+// por nombre de categoria, sin tag
+assert.equal(await run('WhatsApp entrante', msg('3 recarga')), 'registrado');
+assert(enviados[0].includes('*Recargas*'), enviados[0]);
+// con tag
+assert.equal(await run('WhatsApp entrante', msg('20 mano de obra #hogar')), 'registrado');
+assert(enviados[0].includes('$20.00 en *Hogar* (mano de obra)'), enviados[0]);
+assert.equal(egresos.at(-1).esSobre, false); assert.equal(egresos.at(-1).categoriaId, 4);
+// tag ambiguo: pregunta solo entre las que empiezan igual
+assert.equal(await run('WhatsApp entrante', msg('5 algo #s')), 'sin destino');
+assert(enviados[0].includes('#servicios') && enviados[0].includes('#salud') && !enviados[0].includes('#hogar'), enviados[0]);
 console.log('OK harness');
