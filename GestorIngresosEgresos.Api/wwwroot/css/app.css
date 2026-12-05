@@ -77,6 +77,14 @@ body {
   top: 0;
 }
 
+.sidebar { transition: width .15s ease; }
+/* Contraido: solo iconos; el title de cada enlace hace de tooltip. */
+.sidebar.collapsed { width: 72px; padding-left: .75rem !important; padding-right: .75rem !important; }
+.sidebar.collapsed .nav-text { display: none; }
+.sidebar.collapsed .brand { flex-direction: column; padding: 0 !important; }
+.sidebar.collapsed .nav-link { justify-content: center; padding: .5rem; }
+.sidebar.collapsed .sidebar-foot { flex-direction: column; padding: .75rem 0 0 !important; }
+
 .brand {
   font-size: .9375rem;
   font-weight: 600;
@@ -85,6 +93,7 @@ body {
 }
 
 .sidebar .nav-link,
+.ajustes-nav .nav-link,
 .offcanvas .nav-link {
   color: var(--app-muted);
   border-radius: .5rem;
@@ -96,16 +105,30 @@ body {
 }
 
 .sidebar .nav-link:hover,
+.ajustes-nav .nav-link:hover,
 .offcanvas .nav-link:hover {
   background: color-mix(in srgb, var(--app-text) 5%, transparent);
   color: var(--app-text);
 }
 
 .sidebar .nav-link.active,
+.ajustes-nav .nav-link.active,
 .offcanvas .nav-link.active {
   background: color-mix(in srgb, var(--app-accent) 12%, transparent);
   color: var(--app-accent);
   font-weight: 500;
+}
+
+/* ── Ajustes: menu de secciones ───────────────────────────────────────── */
+/* Escritorio: columna a la izquierda. Movil: pestañas deslizables arriba. */
+.ajustes-layout { display: grid; grid-template-columns: 13rem minmax(0, 40rem); gap: 2rem; align-items: start; }
+.ajustes-nav { position: sticky; top: 1.5rem; }
+.ajustes-nav .nav-link small { display: block; font-size: .75rem; color: var(--app-muted); font-weight: 400; }
+@media (max-width: 767.98px) {
+  .ajustes-layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .ajustes-nav { position: static; flex-direction: row !important; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .ajustes-nav .nav-link { white-space: nowrap; }
+  .ajustes-nav .nav-link small { display: none; }
 }
 
 .sidebar .nav-link i,

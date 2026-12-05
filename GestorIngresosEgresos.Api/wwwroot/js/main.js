@@ -39,10 +39,14 @@ function mostrarApp(usuario) {
   navigate(location.hash.slice(1) || "periodo");
 }
 
-async function navigate(name) {
-  if (!views[name]) name = "periodo";
+// La ruta admite una sub-seccion: "#ajustes/seguridad" -> vista "ajustes", seccion "seguridad".
+async function navigate(ruta) {
+  let [name, sub] = (ruta || "").split("/");
+  if (!views[name]) { name = "periodo"; sub = undefined; }
+  const mismaVista = vistaActual === name;
   vistaActual = name;
-  location.hash = name;
+  const hash = sub ? `${name}/${sub}` : name;
+  if (location.hash.slice(1) !== hash) location.hash = hash;
 
   for (const link of document.querySelectorAll("[data-view]")) {
     link.classList.toggle("active", link.dataset.view === name);
@@ -56,9 +60,10 @@ async function navigate(name) {
 
   const section = document.getElementById(`view-${name}`);
   section.classList.remove("d-none");
-  section.innerHTML = `<div class="empty-state"><i class="bi bi-hourglass"></i> Cargando…</div>`;
+  // Cambiar de sub-seccion no borra la vista: el menu lateral de Ajustes no parpadea.
+  if (!mismaVista) section.innerHTML = `<div class="empty-state"><i class="bi bi-hourglass"></i> Cargando…</div>`;
   try {
-    await views[name].render(section);
+    await views[name].render(section, sub);
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) { mostrarAcceso(); return; }
     section.innerHTML = `<div class="surface empty-state">
@@ -161,7 +166,19 @@ document.getElementById("btn-logout").onclick = logout;
 document.getElementById("btn-logout-mobile").onclick = logout;
 
 for (const link of document.querySelectorAll("[data-view]"))
-  link.addEventListener("click", (e) => { e.preventDefault(); navigate(link.dataset.view); });
+  link.addEventListener("click", (e) => { e.preventDefault(); navigate(link.getAttribute("href").slice(1)); });
+
+// Sidebar colapsable (solo escritorio): se recuerda entre visitas.
+const sidebar = document.querySelector(".sidebar");
+const btnColapsar = document.getElementById("btn-colapsar");
+function colapsar(si) {
+  sidebar.classList.toggle("collapsed", si);
+  btnColapsar.setAttribute("aria-expanded", String(!si));
+  btnColapsar.title = si ? "Expandir menú" : "Contraer menú";
+  localStorage.setItem("sidebar", si ? "min" : "max");
+}
+colapsar(localStorage.getItem("sidebar") === "min");
+btnColapsar.onclick = () => colapsar(!sidebar.classList.contains("collapsed"));
 
 window.addEventListener("hashchange", () => navigate(location.hash.slice(1)));
 
