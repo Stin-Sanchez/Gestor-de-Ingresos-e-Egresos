@@ -1,0 +1,112 @@
+{
+  "name": "Gestor — WhatsApp",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "a1",
+      "name": "WhatsApp entrante",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "gestor-whatsapp",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "gestor-whatsapp",
+        "options": {}
+      }
+    },
+    {
+      "id": "a2",
+      "name": "Cada 5 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a3",
+      "name": "Diario 9am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        400
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a4",
+      "name": "Gestor",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        300,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// Codigo del nodo \"Gestor\" del workflow docs/n8n/gestor-whatsapp.json.\n// Se mantiene aqui para leerlo, probarlo (node gestor.test.mjs gestor.js, requiere luxon)\n// y versionarlo; el comando del README lo mete en gestor-whatsapp.json.\n// Un solo nodo atiende los tres disparadores para compartir config y memoria.\n\n// ── Configuracion ─────────────────────────────────────────────────────────\nconst API = 'http://gestor-api:8080/api';\nconst API_KEY = 'PEGA_AQUI_N8N_API_KEY';          // el mismo valor que N8N_API_KEY del .env\nconst EVO = 'http://gestor-evolution:8080';\nconst EVO_KEY = 'PEGA_AQUI_EVOLUTION_API_KEY';    // EVOLUTION_API_KEY del .env\nconst INSTANCIA = 'gestor';                       // nombre de la instancia creada en el manager\nconst MI_NUMERO = '51999999999';                  // tu numero, con codigo de pais, sin +\nconst MARGEN_RITMO = 15;        // puntos de % por encima del avance del mes antes de regañar\nconst CATEGORIA_SERVICIOS = 'Servicios basicos';\nconst DIA_AVISO_SERVICIOS = 5;  // desde este dia del periodo avisa servicios aun en 0\n\n// ── Utilidades ────────────────────────────────────────────────────────────\nconst helpers = this.helpers;\nconst memoria = $getWorkflowStaticData('global');\nconst plata = n => '$' + Number(n).toFixed(2);\nconst normal = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();\n\nasync function api(method, path, body) {\n  const r = await helpers.httpRequest({\n    method, url: API + path, body, json: true,\n    headers: { 'X-Api-Key': API_KEY },\n    returnFullResponse: true, ignoreHttpStatusErrors: true,\n  });\n  if (r.statusCode >= 400) {\n    const err = new Error(r.body?.error || `La API respondio ${r.statusCode} en ${path}`);\n    err.status = r.statusCode;\n    throw err;\n  }\n  return r.body;\n}\n\nasync function enviar(text) {\n  await helpers.httpRequest({\n    method: 'POST', url: `${EVO}/message/sendText/${INSTANCIA}`, json: true,\n    headers: { apikey: EVO_KEY }, body: { number: MI_NUMERO, text },\n  });\n}\n\nasync function sobresActuales() {\n  const periodo = await api('GET', '/periodos/actual');\n  return { periodo, sobres: await api('GET', `/periodos/${periodo.id}/sobres`) };\n}\n\nconst estado = s => `${s.porcentajeMostrado}% usado, te quedan ${plata(s.disponible)}`;\n\n// ── 1. Mensaje entrante: registrar un gasto o responder una consulta ───────\nasync function mensajeEntrante(body) {\n  const d = body?.data;\n  if (body?.event !== 'messages.upsert' || !d || d.key?.fromMe) return 'ignorado';\n\n  // WhatsApp a veces manda el remitente como @lid y el numero real en otro campo.\n  const jid = [d.key.remoteJid, d.key.remoteJidAlt, d.key.senderPn]\n    .find(j => j?.endsWith('@s.whatsapp.net'));\n  if (jid?.split('@')[0] !== MI_NUMERO) return 'ignorado';   // solo yo le hablo al bot\n\n  const texto = (d.message?.conversation || d.message?.extendedTextMessage?.text || '').trim();\n  if (!texto) return 'ignorado';\n  const t = normal(texto);\n\n  const { sobres } = await sobresActuales();\n\n  if (['sobres', 'resumen', 'como voy', 'como voy?'].includes(t)) {\n    await enviar(sobres.length\n      ? '📊 *Tus sobres*\\n' + sobres.map(s => `• ${s.titulo}: ${estado(s)}`).join('\\n')\n      : 'Este periodo no tiene sobres. Reparte el sueldo desde la app.');\n    return 'resumen';\n  }\n\n  // \"50 tacos #caprichos\", \"12.5 pasaje\", \"45 agua\"\n  const m = texto.match(/^(\\d+(?:[.,]\\d{1,2})?)\\s+(.+)$/);\n  if (!m) {\n    await enviar('Anótame así: *50 tacos #caprichos* (monto, qué fue y el sobre).\\n' +\n      'O escribe *sobres* para ver cómo vas.');\n    return 'ayuda';\n  }\n  const monto = Number(m[1].replace(',', '.'));\n  let descripcion = m[2].replace(/#\\S+/g, '').trim();\n\n  // El sobre sale del #tag o, si no hay, de alguna palabra que empiece igual que su titulo.\n  const tag = (m[2].match(/#(\\S+)/) || [])[1];\n  const palabras = tag ? [normal(tag)] : normal(m[2]).split(/\\s+/).filter(p => p.length >= 3);\n  const candidatos = sobres.filter(s => palabras.some(p => normal(s.titulo).startsWith(p)));\n\n  if (candidatos.length !== 1) {\n    await enviar((candidatos.length ? '¿En cuál sobre?' : 'No sé a qué sobre va.') +\n      ' Agrega el sobre con #:\\n' +\n      (candidatos.length ? candidatos : sobres).map(s => `• #${normal(s.titulo).split(' ')[0]} (${s.titulo})`).join('\\n'));\n    return 'sin sobre';\n  }\n  const sobre = candidatos[0];\n  if (!descripcion) descripcion = sobre.titulo;\n\n  try {\n    const r = await api('POST', `/gastos/${sobre.gastoId}/consumos`,\n      { monto, fecha: $now.toISODate(), descripcion });\n    (memoria.avisados ??= []).push(r.consumo.id);   // el poller no lo vuelve a anunciar\n    const s = await api('GET', `/gastos/${sobre.gastoId}/resumen`);\n    await enviar(`✅ Anotado ${plata(monto)} en *${s.titulo}* (${descripcion}).\\n${estado(s)}.` +\n      (r.aviso ? `\\n⚠️ ${r.aviso}` : ''));\n    return 'registrado';\n  } catch (e) {\n    // 400 = la API lo bloqueo (se pasa del sobre, periodo cerrado...): su mensaje ya lo explica.\n    if (e.status !== 400) throw e;\n    await enviar(`🚫 Bro, no: ${e.message}`);\n    return 'bloqueado';\n  }\n}\n\n// ── 2. Cada 5 minutos: avisar consumos registrados desde la web ────────────\nasync function avisarConsumosNuevos() {\n  const { sobres } = await sobresActuales();\n  const nuevos = [];\n  let maxId = memoria.ultimoConsumo ?? 0;\n  for (const s of sobres) {\n    for (const c of await api('GET', `/gastos/${s.gastoId}/consumos`)) {\n      if (c.id > maxId) maxId = c.id;\n      if (c.id > (memoria.ultimoConsumo ?? Infinity) && !(memoria.avisados ?? []).includes(c.id))\n        nuevos.push({ c, s });\n    }\n  }\n  // Primera corrida: solo aprende hasta donde va, no anuncia el historial entero.\n  memoria.ultimoConsumo = maxId;\n  memoria.avisados = (memoria.avisados ?? []).filter(id => id > maxId);\n\n  for (const { c, s } of nuevos)\n    await enviar(`💸 Gastaste ${plata(c.monto)} en *${s.titulo}* (${c.descripcion}).\\n${estado(s)}.` +\n      (s.porcentajeMostrado >= 80 ? '\\n⚠️ Ojo, ya casi lo vacías.' : ''));\n  return `${nuevos.length} avisos`;\n}\n\n// ── 3. Diario: ritmo de gasto y servicios sin pagar ────────────────────────\nasync function resumenDiario() {\n  const { periodo, sobres } = await sobresActuales();\n  const inicio = DateTime.fromISO(periodo.fechaInicio).startOf('day');\n  const fin = DateTime.fromISO(periodo.fechaFin).startOf('day');\n  const hoy = $now.startOf('day');\n  const diasTotales = fin.diff(inicio, 'days').days + 1;\n  const diaDelPeriodo = hoy.diff(inicio, 'days').days + 1;\n  const diasRestantes = diasTotales - diaDelPeriodo;\n  const avance = Math.round(diaDelPeriodo / diasTotales * 100);\n\n  const avisos = [];\n  for (const s of sobres) {\n    if (s.limite <= 0) continue;\n    if (s.categoriaNombre === CATEGORIA_SERVICIOS) {\n      if (s.gastado === 0 && diaDelPeriodo >= DIA_AVISO_SERVICIOS)\n        avisos.push(`💧 Bro, aún no has pagado *${s.titulo}* (${plata(s.limite)}).`);\n    } else if (s.disponible > 0 && s.porcentaje > avance + MARGEN_RITMO) {\n      avisos.push(`🔥 Bro, en *${s.titulo}* llevas ${s.porcentajeMostrado}% y apenas va el ${avance}% del mes. ` +\n        `Te quedan ${plata(s.disponible)} para ${diasRestantes} días.`);\n    }\n  }\n  if (avisos.length) await enviar(`☀️ *Cómo vas — ${periodo.nombre}*\\n\\n` + avisos.join('\\n\\n'));\n  return `${avisos.length} avisos`;\n}\n\n// ── Despacho ──────────────────────────────────────────────────────────────\nlet resultado;\nif ($('WhatsApp entrante').isExecuted) resultado = await mensajeEntrante($input.first().json.body);\nelse if ($('Diario 9am').isExecuted) resultado = await resumenDiario();\nelse resultado = await avisarConsumosNuevos();\nreturn [{ json: { resultado } }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "WhatsApp entrante": {
+      "main": [
+        [
+          {
+            "node": "Gestor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cada 5 min": {
+      "main": [
+        [
+          {
+            "node": "Gestor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Diario 9am": {
+      "main": [
+        [
+          {
+            "node": "Gestor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

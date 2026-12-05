@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 
 if (args.Contains("--selftest"))
 {
-    return PresupuestoResumen.SelfCheck() & Periodo.SelfCheck() & Deuda.SelfCheck() & TotpService.SelfCheck() ? 0 : 1;
+    return PresupuestoResumen.SelfCheck() & Periodo.SelfCheck() & Deuda.SelfCheck() & TotpService.SelfCheck() & ApiKey.SelfCheck() ? 0 : 1;
 }
 
 var builder = WebApplication.CreateBuilder(args);
@@ -89,6 +89,30 @@ app.UseExceptionHandler(handler => handler.Run(async ctx =>
 }));
 
 app.UseAuthentication();
+
+// n8n entra con X-Api-Key en vez de cookie. Si la cabecera viene, manda ella: una llave
+// mala es 401 aunque haya cookie, para que un bot mal configurado no pase desapercibido.
+var llaveN8n = app.Configuration["N8N_API_KEY"];
+if (ApiKey.Habilitada(llaveN8n))
+{
+    var usuarioN8n = app.Configuration["N8N_USUARIO_ID"]
+        ?? throw new InvalidOperationException("N8N_API_KEY requiere N8N_USUARIO_ID.");
+    app.Use(async (ctx, next) =>
+    {
+        if (ctx.Request.Headers.TryGetValue(ApiKey.Cabecera, out var recibida))
+        {
+            if (!ApiKey.Autoriza(recibida, llaveN8n, ctx.Request.Path))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return;
+            }
+            ctx.User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, usuarioN8n)], ApiKey.Cabecera));
+        }
+        await next();
+    });
+}
+
 app.UseAuthorization();
 
 int UsuarioId(HttpContext ctx) => int.Parse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -218,8 +242,11 @@ periodos.MapGet("/", (HttpContext ctx, PeriodoService svc) =>
 
 periodos.MapGet("/actual", (HttpContext ctx, PeriodoService svc, int? anio, int? mes) =>
 {
-    var hoy = DateTime.Now;
-    var p = svc.ObtenerOCrearPeriodo(UsuarioId(ctx), anio ?? hoy.Year, mes ?? hoy.Month);
+    // Sin año/mes se usa el mes natural segun el dia de corte: con corte 25, el 3 de
+    // octubre todavia es el periodo de septiembre, no el de octubre.
+    var cfg = svc.ObtenerConfig(UsuarioId(ctx));
+    var (anioHoy, mesHoy) = Periodo.MesNatural(DateTime.Today, cfg.DiaCorte);
+    var p = svc.ObtenerOCrearPeriodo(UsuarioId(ctx), anio ?? anioHoy, mes ?? mesHoy);
     return p is null ? Results.NotFound(new { error = "No hay periodo para ese mes." }) : Results.Ok(PeriodoDto.De(p));
 });
 

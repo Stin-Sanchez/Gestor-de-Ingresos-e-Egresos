@@ -98,3 +98,41 @@ Los scripts de esquema viven en `docs/sql/` y deben aplicarse en orden sobre `Ge
 ---
 *Hecho para mantener las finanzas claras, sin complicaciones.*
 
+
+## 📲 Avisos y registro por WhatsApp (n8n + Evolution)
+
+El `docker-compose.yml` trae un Evolution propio (`evolution`, con su Postgres y Redis) y cuelga
+la API y Evolution de la red de n8n (`automation_default` por defecto, cámbiala con `N8N_NETWORK`).
+
+1. Agrega al `.env` (las llaves con `openssl rand -hex 24`):
+
+   ```env
+   N8N_API_KEY=...          # mínimo 32 caracteres; vacío = acceso de n8n apagado
+   N8N_USUARIO_ID=1         # id en la tabla usuarios de la cuenta que maneja el bot
+   EVOLUTION_API_KEY=...
+   EVOLUTION_DB_PASSWORD=...
+   ```
+
+2. `docker compose up -d --build`, entra a `http://127.0.0.1:8093/manager` (túnel SSH si hace
+   falta), crea la instancia `gestor` y escanea el QR con el número del bot.
+3. En n8n importa `docs/n8n/gestor-whatsapp.json`, llena el bloque de configuración del nodo
+   **Gestor** (llaves, `MI_NUMERO`) y activa el workflow.
+
+Qué hace:
+
+| Disparador | Qué manda |
+|---|---|
+| Le escribes `50 tacos #caprichos` | Anota el consumo en el sobre y responde cuánto te queda. Si te pasas, la API lo bloquea y te lo dice. |
+| Le escribes `sobres` | Cómo vas en cada sobre. |
+| Cada 5 min | Avisa los consumos que registraste desde la web. |
+| Diario 9am | Sobres que van más rápido que el mes y servicios (`Servicios basicos`) aún en 0. |
+
+Para que te recuerde el agua, la luz, etc., créalos como sobres con la categoría *Servicios
+basicos*; pagarlos es registrar un consumo (`45 agua`).
+
+El código del nodo vive en `docs/n8n/gestor.js`. Para probarlo y regenerar el JSON:
+
+```bash
+cd docs/n8n && npm i --no-save luxon && node gestor.test.mjs gestor.js
+node -e 'const f=require("fs"),w=JSON.parse(f.readFileSync("gestor-whatsapp.json"));w.nodes.find(n=>n.name==="Gestor").parameters.jsCode=f.readFileSync("gestor.js","utf8");f.writeFileSync("gestor-whatsapp.json",JSON.stringify(w,null,2)+"\n")'
+```

@@ -42,13 +42,76 @@ services:
       # El GC de .NET mira el limite del contenedor, no la RAM del host: sin esto
       # dimensiona sus heaps para 7.6G y tarda mucho mas en devolver memoria.
       DOTNET_GCHeapHardLimitPercent: "75"
+      # Acceso de n8n por cabecera X-Api-Key (minimo 32 caracteres). Vacio = apagado.
+      N8N_API_KEY: ${N8N_API_KEY:-}
+      N8N_USUARIO_ID: ${N8N_USUARIO_ID:-1}
     volumes:
       # Los avatares son archivos: sin volumen se perderian en cada rebuild de la imagen.
       - avatares:/app/data/avatares
+    networks:
+      default:
+      n8n:
+        # Alias propio: "api" a secas chocaria con las otras apps colgadas de la misma red.
+        aliases: [gestor-api]
     ports:
       # El HTTPS publico lo pone "tailscale serve" desde el host, apuntando aqui.
       - "127.0.0.1:8081:8080"
 
+  # WhatsApp de esta app: su propio Evolution con su base y su cache, como las demas apps del server.
+  evolution:
+    image: evoapicloud/evolution-api:v2.3.7
+    restart: unless-stopped
+    depends_on: [evolution-db, evolution-redis]
+    mem_limit: 512m
+    environment:
+      SERVER_URL: http://gestor-evolution:8080
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY:?falta EVOLUTION_API_KEY en .env}
+      DATABASE_ENABLED: "true"
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgresql://evolution:${EVOLUTION_DB_PASSWORD:?falta EVOLUTION_DB_PASSWORD en .env}@evolution-db:5432/evolution?schema=public
+      DATABASE_CONNECTION_CLIENT_NAME: gestor
+      CACHE_REDIS_ENABLED: "true"
+      CACHE_REDIS_URI: redis://evolution-redis:6379/1
+      CACHE_REDIS_PREFIX_KEY: gestor
+      CACHE_LOCAL_ENABLED: "false"
+      # Cada mensaje que llega se reenvia al workflow de n8n.
+      WEBHOOK_GLOBAL_ENABLED: "true"
+      WEBHOOK_GLOBAL_URL: http://n8n:5678/webhook/gestor-whatsapp
+      WEBHOOK_EVENTS_MESSAGES_UPSERT: "true"
+    volumes:
+      - evolution-instances:/evolution/instances
+    networks:
+      default:
+      n8n:
+        aliases: [gestor-evolution]
+    ports:
+      # Solo para escanear el QR desde el manager (http://127.0.0.1:8093/manager).
+      - "127.0.0.1:8093:8080"
+
+  evolution-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      POSTGRES_DB: evolution
+      POSTGRES_USER: evolution
+      POSTGRES_PASSWORD: ${EVOLUTION_DB_PASSWORD}
+    volumes:
+      - evolution-db:/var/lib/postgresql/data
+
+  evolution-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    mem_limit: 128m
+
+networks:
+  # La red donde vive n8n (proyecto automation). Cambiala con N8N_NETWORK si se llama distinto.
+  n8n:
+    external: true
+    name: ${N8N_NETWORK:-automation_default}
+
 volumes:
   mysql-data:
   avatares:
+  evolution-instances:
+  evolution-db:
