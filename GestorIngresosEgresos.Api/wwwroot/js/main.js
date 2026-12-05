@@ -1,12 +1,14 @@
 import { api, ApiError } from "./api.js";
 import { initTema } from "./tema.js";
 import { setUsuario } from "./sesion.js";
+import * as dashboardView from "./dashboard.js";
 import * as periodoView from "./periodo.js";
 import * as presupuestosView from "./presupuestos.js";
 import * as deudasView from "./deudas.js";
 import * as ajustesView from "./ajustes.js";
 
 const views = {
+  dashboard: dashboardView,
   periodo: periodoView,
   presupuestos: presupuestosView,
   deudas: deudasView,
@@ -36,13 +38,13 @@ function mostrarApp(usuario) {
   setUsuario(usuario);
   document.getElementById("login-view").classList.add("d-none");
   document.getElementById("app-view").classList.remove("d-none");
-  navigate(location.hash.slice(1) || "periodo");
+  navigate(location.hash.slice(1) || "dashboard");
 }
 
 // La ruta admite una sub-seccion: "#ajustes/seguridad" -> vista "ajustes", seccion "seguridad".
 async function navigate(ruta) {
   let [name, sub] = (ruta || "").split("/");
-  if (!views[name]) { name = "periodo"; sub = undefined; }
+  if (!views[name]) { name = "dashboard"; sub = undefined; }
   const mismaVista = vistaActual === name;
   vistaActual = name;
   const hash = sub ? `${name}/${sub}` : name;

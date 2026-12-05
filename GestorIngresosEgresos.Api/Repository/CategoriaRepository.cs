@@ -22,6 +22,12 @@ public class CategoriaRepository(Db db)
         return lista;
     }
 
+    public Pagina<CategoriaGasto> ObtenerPagina(int usuarioId, PedidoPagina pedido) =>
+        db.Paginar("SELECT id, nombre FROM categorias_gasto WHERE usuario_id = @uid ORDER BY nombre",
+            ps => ps.AddWithValue("@uid", usuarioId),
+            r => new CategoriaGasto { Id = r.GetInt32("id"), Nombre = r.GetString("nombre") },
+            pedido);
+
     public bool Pertenece(int usuarioId, int id)
     {
         using var conn = db.Open();

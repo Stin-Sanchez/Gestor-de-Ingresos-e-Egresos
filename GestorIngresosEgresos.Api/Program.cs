@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 
 if (args.Contains("--selftest"))
 {
-    return PresupuestoResumen.SelfCheck() & Periodo.SelfCheck() & Deuda.SelfCheck() & TotpService.SelfCheck() & ApiKey.SelfCheck() ? 0 : 1;
+    return PresupuestoResumen.SelfCheck() & Periodo.SelfCheck() & Deuda.SelfCheck() & TotpService.SelfCheck() & ApiKey.SelfCheck() & PaginaCheck.SelfCheck() ? 0 : 1;
 }
 
 var builder = WebApplication.CreateBuilder(args);
@@ -117,6 +117,12 @@ if (ApiKey.Habilitada(llaveN8n))
 app.UseAuthorization();
 
 int UsuarioId(HttpContext ctx) => int.Parse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
+// Listados: con ?pagina=N&tam=M la base devuelve solo esa pagina ({ items, total, numero,
+// tamano, paginas }); sin ?pagina, la lista completa, que es lo que esperan los <select>
+// de la web y n8n.
+IResult Listar(int? pagina, int? tam, Func<PedidoPagina, object> paginado, Func<object> completo) =>
+    PedidoPagina.De(pagina, tam) is { } p ? Results.Ok(paginado(p)) : Results.Ok(completo());
 
 async Task IniciarSesion(HttpContext ctx, Usuario usuario, bool pendiente2fa)
 {
@@ -238,8 +244,13 @@ perfil.MapPost("/2fa/desactivar", (DesactivarTotpRequest req, HttpContext ctx, U
 // ── Periodos ────────────────────────────────────────────────────────────
 var periodos = api.MapGroup("/periodos").RequireAuthorization();
 
-periodos.MapGet("/", (HttpContext ctx, PeriodoService svc) =>
-    svc.ObtenerTodos(UsuarioId(ctx)).Select(PeriodoDto.De));
+periodos.MapGet("/", (int? pagina, int? tam, HttpContext ctx, PeriodoService svc) =>
+    Listar(pagina, tam,
+        p => svc.ObtenerPagina(UsuarioId(ctx), p).Map(PeriodoDto.De),
+        () => svc.ObtenerTodos(UsuarioId(ctx)).Select(PeriodoDto.De)));
+
+// Para el dashboard: ingresos y egresos de los ultimos N periodos.
+periodos.MapGet("/tendencia", (int? n, HttpContext ctx, PeriodoService svc) => svc.Tendencia(UsuarioId(ctx), n ?? 6));
 
 periodos.MapGet("/actual", (HttpContext ctx, PeriodoService svc, int? anio, int? mes) =>
 {
@@ -277,8 +288,18 @@ periodos.MapPut("/config", (ConfigPeriodosRequest req, HttpContext ctx, PeriodoS
     return Results.NoContent();
 });
 
-periodos.MapGet("/{id:int}/ingresos", (int id, HttpContext ctx, IngresoService svc) =>
-    svc.ObtenerPorPeriodo(UsuarioId(ctx), id).Select(IngresoDto.De));
+periodos.MapGet("/{id:int}/ingresos", (int id, int? pagina, int? tam, HttpContext ctx, IngresoService svc) =>
+    Listar(pagina, tam,
+        p => svc.ObtenerPagina(UsuarioId(ctx), id, p).Map(IngresoDto.De),
+        () => svc.ObtenerPorPeriodo(UsuarioId(ctx), id).Select(IngresoDto.De)));
+
+// Ingresos y egresos juntos, filtrados y paginados en la base: la tabla de Movimientos.
+// categoria: 0 = egresos sin categoria.
+periodos.MapGet("/{id:int}/movimientos", (int id, int? pagina, int? tam, string? q, int? categoria, HttpContext ctx, PeriodoService svc) =>
+    svc.ObtenerMovimientos(UsuarioId(ctx), id, q, categoria, PedidoPagina.De(pagina ?? 1, tam)!));
+
+// Totales, gasto por categoria y por dia: lo que pintan las tarjetas y los graficos.
+periodos.MapGet("/{id:int}/resumen", (int id, HttpContext ctx, PeriodoService svc) => svc.Resumen(UsuarioId(ctx), id));
 
 periodos.MapPost("/{id:int}/ingresos", (int id, IngresoRequest req, HttpContext ctx, IngresoService svc) =>
 {
@@ -287,8 +308,10 @@ periodos.MapPost("/{id:int}/ingresos", (int id, IngresoRequest req, HttpContext 
     return Results.Ok(IngresoDto.De(svc.Guardar(UsuarioId(ctx), ing)));
 });
 
-periodos.MapGet("/{id:int}/gastos", (int id, HttpContext ctx, GastoService svc) =>
-    svc.ObtenerPorPeriodo(UsuarioId(ctx), id).Select(GastoDto.De));
+periodos.MapGet("/{id:int}/gastos", (int id, int? pagina, int? tam, HttpContext ctx, GastoService svc) =>
+    Listar(pagina, tam,
+        p => svc.ObtenerPagina(UsuarioId(ctx), id, p).Map(GastoDto.De),
+        () => svc.ObtenerPorPeriodo(UsuarioId(ctx), id).Select(GastoDto.De)));
 
 periodos.MapPost("/{id:int}/gastos", (int id, GastoRequest req, HttpContext ctx, GastoService svc) =>
 {
@@ -297,7 +320,10 @@ periodos.MapPost("/{id:int}/gastos", (int id, GastoRequest req, HttpContext ctx,
     return Results.Ok(GastoDto.De(svc.Guardar(UsuarioId(ctx), g)));
 });
 
-periodos.MapGet("/{id:int}/sobres", (int id, HttpContext ctx, PresupuestoService svc) => svc.ObtenerSobres(UsuarioId(ctx), id));
+periodos.MapGet("/{id:int}/sobres", (int id, int? pagina, int? tam, HttpContext ctx, PresupuestoService svc) =>
+    Listar(pagina, tam,
+        p => svc.ObtenerSobresPagina(UsuarioId(ctx), id, p),
+        () => svc.ObtenerSobres(UsuarioId(ctx), id)));
 
 // ── Ingresos ────────────────────────────────────────────────────────────
 var ingresos = api.MapGroup("/ingresos").RequireAuthorization();
@@ -339,8 +365,10 @@ gastos.MapGet("/{id:int}/resumen", (int id, HttpContext ctx, PresupuestoService 
     return r is null ? Results.NotFound() : Results.Ok(r);
 });
 
-gastos.MapGet("/{id:int}/consumos", (int id, HttpContext ctx, PresupuestoService svc) =>
-    svc.ObtenerConsumos(UsuarioId(ctx), id).Select(ConsumoDto.De));
+gastos.MapGet("/{id:int}/consumos", (int id, int? pagina, int? tam, HttpContext ctx, PresupuestoService svc) =>
+    Listar(pagina, tam,
+        p => svc.ObtenerConsumosPagina(UsuarioId(ctx), id, p).Map(ConsumoDto.De),
+        () => svc.ObtenerConsumos(UsuarioId(ctx), id).Select(ConsumoDto.De)));
 
 gastos.MapPost("/{id:int}/consumos", (int id, ConsumoRequest req, HttpContext ctx, PresupuestoService svc) =>
 {
@@ -368,7 +396,10 @@ consumos.MapDelete("/{id:int}", (int id, HttpContext ctx, PresupuestoService svc
 // ── Categorias ──────────────────────────────────────────────────────────
 var categorias = api.MapGroup("/categorias").RequireAuthorization();
 
-categorias.MapGet("/", (HttpContext ctx, CategoriaService svc) => svc.ObtenerTodas(UsuarioId(ctx)));
+categorias.MapGet("/", (int? pagina, int? tam, HttpContext ctx, CategoriaService svc) =>
+    Listar(pagina, tam,
+        p => svc.ObtenerPagina(UsuarioId(ctx), p),
+        () => svc.ObtenerTodas(UsuarioId(ctx))));
 
 categorias.MapPost("/", (CategoriaRequest req, HttpContext ctx, CategoriaService svc) =>
     Results.Ok(svc.Crear(UsuarioId(ctx), req.Nombre)));
@@ -392,7 +423,10 @@ categorias.MapDelete("/{id:int}", (int id, int? moverA, HttpContext ctx, Categor
 // ── Deudas ──────────────────────────────────────────────────────────────
 var deudas = api.MapGroup("/deudas").RequireAuthorization();
 
-deudas.MapGet("/", (HttpContext ctx, DeudaService svc) => svc.ObtenerTodas(UsuarioId(ctx)).Select(DeudaDto.De));
+deudas.MapGet("/", (int? pagina, int? tam, TipoDeuda? tipo, HttpContext ctx, DeudaService svc) =>
+    Listar(pagina, tam,
+        p => svc.ObtenerPagina(UsuarioId(ctx), tipo, p).Map(DeudaDto.De),
+        () => svc.ObtenerTodas(UsuarioId(ctx)).Where(d => tipo is null || d.Tipo == tipo).Select(DeudaDto.De)));
 deudas.MapGet("/activas", (HttpContext ctx, DeudaService svc) => svc.ObtenerActivas(UsuarioId(ctx)).Select(DeudaDto.De));
 deudas.MapGet("/resumen", (HttpContext ctx, DeudaService svc) => svc.Resumen(UsuarioId(ctx)));
 
@@ -416,7 +450,10 @@ deudas.MapDelete("/{id:int}", (int id, HttpContext ctx, DeudaService svc) =>
 });
 
 // Historial completo: pagos y ampliaciones mezclados.
-deudas.MapGet("/{id:int}/movimientos", (int id, HttpContext ctx, DeudaService svc) => svc.ObtenerMovimientos(UsuarioId(ctx), id));
+deudas.MapGet("/{id:int}/movimientos", (int id, int? pagina, int? tam, HttpContext ctx, DeudaService svc) =>
+    Listar(pagina, tam,
+        p => svc.ObtenerMovimientosPagina(UsuarioId(ctx), id, p),
+        () => svc.ObtenerMovimientos(UsuarioId(ctx), id)));
 
 deudas.MapPost("/{id:int}/pagos", (int id, AbonoRequest req, HttpContext ctx, DeudaService svc) =>
     Results.Ok(svc.RegistrarPago(UsuarioId(ctx), id, req.PeriodoId, req.CategoriaId, req.Monto, req.Descripcion)));

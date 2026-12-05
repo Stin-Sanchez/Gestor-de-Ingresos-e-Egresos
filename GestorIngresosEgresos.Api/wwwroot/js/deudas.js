@@ -1,12 +1,17 @@
 import { api } from "./api.js";
-import { money, dateInputValue, fechaCorta, esc, toast, confirmar } from "./ui.js";
+import { money, dateInputValue, fechaCorta, esc, toast, confirmar, paginacionHtml, alPaginar } from "./ui.js";
 import { openModal, closeModal, alGuardar } from "./modal.js";
 
-let deudas = [];
+// Las tarjetas y el historial se paginan y filtran en el servidor.
+const TAM = 9;   // 3 filas de 3 tarjetas en escritorio
+const TAM_HISTORIAL = 10;
+
+let deudas = null;      // pagina del servidor
 let resumen = null;
-let periodos = [];
+let periodoActual = null;
 let categorias = [];
 let filtro = "TODAS"; // TODAS | DEBO | ME_DEBEN
+let pagina = 1;
 
 // La direccion de la deuda cambia el vocabulario y el color de toda la vista.
 const DIR = {
@@ -21,23 +26,23 @@ const DIR = {
 };
 
 export async function render(container) {
+  const qs = new URLSearchParams({ pagina, tam: TAM });
+  if (filtro !== "TODAS") qs.set("tipo", filtro);
+  let periodos;
   [deudas, resumen, periodos, categorias] = await Promise.all([
-    api.get("/deudas"),
+    api.get(`/deudas?${qs}`),
     api.get("/deudas/resumen"),
-    api.get("/periodos"),
+    api.get("/periodos?pagina=1&tam=1"), // solo hace falta el mas reciente, para registrar pagos
     api.get("/categorias"),
   ]);
+  periodoActual = periodos.items[0] ?? null;
 
   container.innerHTML = vista();
   bind(container);
 }
 
-function visibles() {
-  return filtro === "TODAS" ? deudas : deudas.filter(d => d.tipo === filtro);
-}
-
 function vista() {
-  const lista = visibles();
+  const lista = deudas.items;
   return `
     <div class="d-flex align-items-center justify-content-between gap-2 mb-3 flex-wrap">
       <h1 class="h5 fw-semibold mb-0">Deudas</h1>
@@ -70,7 +75,8 @@ function vista() {
     </div>
 
     ${lista.length
-      ? `<div class="row g-3">${lista.map(deudaCard).join("")}</div>`
+      ? `<div class="row g-3">${lista.map(deudaCard).join("")}</div>
+         <div class="surface mt-3" ${deudas.total <= deudas.tamano ? "hidden" : ""}>${paginacionHtml(deudas, "deudas")}</div>`
       : `<div class="surface empty-state"><i class="bi bi-credit-card d-block fs-4 mb-2"></i>Nada por aquí.</div>`}`;
 }
 
@@ -117,11 +123,12 @@ function bind(container) {
   container.querySelector("#btn-nueva-deuda").onclick = () => formDeuda(container);
 
   for (const btn of container.querySelectorAll("[data-filtro]")) {
-    btn.onclick = () => { filtro = btn.dataset.filtro; render(container); };
+    btn.onclick = () => { filtro = btn.dataset.filtro; pagina = 1; render(container); };
   }
+  alPaginar(container, (_, dir) => { pagina += dir; render(container); });
 
   for (const card of container.querySelectorAll("[data-did]")) {
-    const d = deudas.find(x => x.id === Number(card.dataset.did));
+    const d = deudas.items.find(x => x.id === Number(card.dataset.did));
     card.querySelector(".btn-pagar").onclick = () => formPago(container, d);
     card.querySelector(".btn-ampliar").onclick = () => formAmpliar(container, d);
     card.querySelector(".btn-editar").onclick = () => formDeuda(container, d);
@@ -192,7 +199,6 @@ function formDeuda(container, d) {
 
 function formPago(container, d) {
   const dir = DIR[d.tipo];
-  const periodoActual = periodos[0];
   const body = openModal(`${dir.accion} — ${d.nombre}`, `
     <div class="surface tile mb-3">
       <div class="label">Saldo pendiente</div>
@@ -275,12 +281,13 @@ function formAmpliar(container, d, a) {
 async function refrescar(container, volverAlHistorialDe) {
   await render(container);
   if (!volverAlHistorialDe) return;
-  const fresca = deudas.find(x => x.id === volverAlHistorialDe.id);
+  const fresca = deudas.items.find(x => x.id === volverAlHistorialDe.id);
   if (fresca) await verHistorial(container, fresca);
 }
 
-async function verHistorial(container, d) {
-  const movimientos = await api.get(`/deudas/${d.id}/movimientos`);
+async function verHistorial(container, d, num = 1) {
+  const pag = await api.get(`/deudas/${d.id}/movimientos?pagina=${num}&tam=${TAM_HISTORIAL}`);
+  const movimientos = pag.items;
   const body = openModal(`Historial — ${d.nombre}`, `
     <div class="table-responsive">
       <table class="table table-hover">
@@ -302,8 +309,11 @@ async function verHistorial(container, d) {
             </tr>`).join("") || `<tr><td colspan="4" class="empty-state">Sin movimientos todavía</td></tr>`}
         </tbody>
       </table>
+      ${paginacionHtml(pag, "historial")}
       <div class="form-text mt-2">Los pagos se corrigen desde Movimientos, en el periodo donde se registraron.</div>
     </div>`);
+
+  alPaginar(body, (_, dir) => verHistorial(container, d, pag.numero + dir));
 
   for (const tr of body.querySelectorAll("tr[data-aid]")) {
     const a = movimientos.find(m => m.esAmpliacion && m.id === Number(tr.dataset.aid));

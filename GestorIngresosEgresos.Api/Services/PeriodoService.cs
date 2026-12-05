@@ -15,6 +15,23 @@ public class PeriodoService(PeriodoRepository repo, UsuarioRepository usuarioRep
         return repo.ObtenerTodos(usuarioId);
     }
 
+    public Pagina<Periodo> ObtenerPagina(int usuarioId, PedidoPagina pedido)
+    {
+        repo.CerrarVencidos(usuarioId, ObtenerConfig(usuarioId).DiasGracia);
+        return repo.ObtenerPagina(usuarioId, pedido);
+    }
+
+    public Pagina<MovimientoDto> ObtenerMovimientos(int usuarioId, int periodoId, string? q, int? categoriaId, PedidoPagina pedido) =>
+        repo.ObtenerMovimientos(usuarioId, periodoId, q, categoriaId, pedido);
+
+    public ResumenPeriodoDto Resumen(int usuarioId, int periodoId)
+    {
+        _ = repo.ObtenerPorId(usuarioId, periodoId) ?? throw new KeyNotFoundException("Periodo no encontrado.");
+        return repo.Resumen(periodoId);
+    }
+
+    public List<TendenciaDto> Tendencia(int usuarioId, int cantidad) => repo.Tendencia(usuarioId, Math.Clamp(cantidad, 1, 24));
+
     public ConfigPeriodos ObtenerConfig(int usuarioId)
     {
         var u = usuarioRepo.ObtenerPorId(usuarioId) ?? throw new KeyNotFoundException("Usuario no encontrado.");

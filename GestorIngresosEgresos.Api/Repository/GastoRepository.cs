@@ -24,6 +24,19 @@ public class GastoRepository(Db db)
         return lista;
     }
 
+    public Pagina<Gasto> ObtenerPagina(int usuarioId, int periodoId, PedidoPagina pedido) =>
+        db.Paginar(@"SELECT g.*, c.nombre AS cat_nombre
+                     FROM gastos g
+                     JOIN periodos p ON p.id = g.periodo_id
+                     LEFT JOIN categorias_gasto c ON g.categoria_id = c.id
+                     WHERE g.periodo_id = @pid AND p.usuario_id = @uid
+                     ORDER BY g.fecha DESC, g.id DESC",
+            ps =>
+            {
+                ps.AddWithValue("@pid", periodoId);
+                ps.AddWithValue("@uid", usuarioId);
+            }, Mapear, pedido);
+
     public Gasto? ObtenerPorId(int usuarioId, int id)
     {
         const string sql = @"SELECT g.*, c.nombre AS cat_nombre

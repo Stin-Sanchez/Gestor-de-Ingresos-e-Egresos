@@ -7,6 +7,8 @@ public class GastoService(GastoRepository repo, PeriodoService periodos, Presupu
 {
     public List<Gasto> ObtenerPorPeriodo(int usuarioId, int periodoId) => repo.ObtenerPorPeriodo(usuarioId, periodoId);
 
+    public Pagina<Gasto> ObtenerPagina(int usuarioId, int periodoId, PedidoPagina pedido) => repo.ObtenerPagina(usuarioId, periodoId, pedido);
+
     public Gasto Guardar(int usuarioId, Gasto g)
     {
         periodos.ExigirAbierto(usuarioId, g.PeriodoId);

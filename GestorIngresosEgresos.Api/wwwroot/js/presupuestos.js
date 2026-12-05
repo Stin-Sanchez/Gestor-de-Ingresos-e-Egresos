@@ -1,12 +1,17 @@
 import { api } from "./api.js";
-import { money, dateInputValue, fechaCorta, esc, toast, confirmar, ESTADO_LABEL } from "./ui.js";
+import { money, dateInputValue, fechaCorta, esc, toast, confirmar, ESTADO_LABEL, paginacionHtml, alPaginar } from "./ui.js";
 import { openModal, closeModal, alGuardar } from "./modal.js";
 
 let cursor = new Date(); // mes que se esta mostrando
 let periodo = null;
-let sobres = [];
+// Sobres y consumos llegan paginados del servidor.
+const TAM_SOBRES = 6;
+const TAM_CONSUMOS = 10;
+
+let sobres = null;      // pagina del servidor
 let seleccionadoId = null;
-let consumos = [];
+let consumos = null;    // pagina del servidor
+const pagina = { sobres: 1, consumos: 1 };
 
 const cerrado = () => periodo?.estado === "CERRADO";
 
@@ -18,18 +23,19 @@ export async function render(container) {
   }
 
   if (!periodo) {
-    sobres = [];
-    consumos = [];
+    sobres = null;
+    consumos = null;
     container.innerHTML = `${cabecera(nombreMes())}
       <div class="surface empty-state mt-3"><i class="bi bi-calendar-x d-block fs-4 mb-2"></i>Este mes no tiene periodo.</div>`;
     bindNav(container);
     return;
   }
 
-  sobres = await api.get(`/periodos/${periodo.id}/sobres`);
-  const sel = sobres.find(s => s.gastoId === seleccionadoId) ?? sobres[0] ?? null;
+  sobres = await api.get(`/periodos/${periodo.id}/sobres?pagina=${pagina.sobres}&tam=${TAM_SOBRES}`);
+  const sel = sobres.items.find(s => s.gastoId === seleccionadoId) ?? sobres.items[0] ?? null;
+  if (sel?.gastoId !== seleccionadoId) pagina.consumos = 1;
   seleccionadoId = sel?.gastoId ?? null;
-  consumos = sel ? await api.get(`/gastos/${sel.gastoId}/consumos`) : [];
+  consumos = sel ? await api.get(`/gastos/${sel.gastoId}/consumos?pagina=${pagina.consumos}&tam=${TAM_CONSUMOS}`) : null;
 
   container.innerHTML = vista(sel);
   bind(container);
@@ -38,6 +44,8 @@ export async function render(container) {
 function cambiarMes(container, delta) {
   cursor = new Date(cursor.getFullYear(), cursor.getMonth() + delta, 1);
   seleccionadoId = null; // los sobres son de otro periodo: la seleccion anterior ya no existe
+  pagina.sobres = 1;
+  pagina.consumos = 1;
   render(container);
 }
 
@@ -62,9 +70,9 @@ function cabecera(titulo, extra = "") {
 }
 
 function vista(sel) {
-  const conteo = `<span class="text-muted-app" style="font-size:.8125rem">${sobres.length} sobre${sobres.length === 1 ? "" : "s"}</span>`;
+  const conteo = `<span class="text-muted-app" style="font-size:.8125rem">${sobres.total} sobre${sobres.total === 1 ? "" : "s"}</span>`;
 
-  if (!sobres.length) {
+  if (!sobres.total) {
     return `${cabecera(periodo.nombre, conteo)}
       <div class="surface empty-state mt-3">
         <i class="bi bi-wallet2 d-block fs-4 mb-2"></i>
@@ -78,7 +86,8 @@ function vista(sel) {
     ${cerrado() ? avisoCerrado() : ""}
     <div class="row g-3 mt-1">
       <div class="col-12 col-lg-5 col-xxl-4">
-        <div class="d-flex flex-column gap-2">${sobres.map(sobreCard).join("")}</div>
+        <div class="d-flex flex-column gap-2">${sobres.items.map(sobreCard).join("")}</div>
+        ${sobres.total > sobres.tamano ? `<div class="surface mt-2">${paginacionHtml(sobres, "sobres")}</div>` : ""}
       </div>
       <div class="col-12 col-lg-7 col-xxl-8">${sel ? detalle(sel) : ""}</div>
     </div>`;
@@ -132,7 +141,7 @@ function detalle(s) {
         <table class="table table-hover tabla-compacta">
           <thead><tr><th style="width:5rem">Fecha</th><th>Descripción</th><th class="text-end">Monto</th><th style="width:4.5rem"></th></tr></thead>
           <tbody>
-            ${consumos.map(c => `
+            ${consumos.items.map(c => `
               <tr data-cid="${c.id}">
                 <td class="text-muted-app numeric" style="font-size:.8125rem">${fechaCorta(c.fecha)}</td>
                 <td>${esc(c.descripcion)}</td>
@@ -145,6 +154,7 @@ function detalle(s) {
           </tbody>
         </table>
       </div>
+      ${paginacionHtml(consumos, "consumos")}
     </div>`;
 }
 
@@ -159,15 +169,18 @@ function bind(container) {
   for (const card of container.querySelectorAll(".sobre-card")) {
     card.onclick = async () => {
       seleccionadoId = Number(card.dataset.id);
+      pagina.consumos = 1;
       await render(container);
     };
   }
+
+  alPaginar(container, (clave, dir) => { pagina[clave] += dir; render(container); });
 
   container.querySelector("#btn-nuevo-consumo")?.addEventListener("click", () => formConsumo(container));
 
   for (const tr of container.querySelectorAll("tr[data-cid]")) {
     const id = Number(tr.dataset.cid);
-    tr.querySelector(".btn-editar")?.addEventListener("click", () => formConsumo(container, consumos.find(c => c.id === id)));
+    tr.querySelector(".btn-editar")?.addEventListener("click", () => formConsumo(container, consumos.items.find(c => c.id === id)));
     tr.querySelector(".btn-eliminar")?.addEventListener("click", () => eliminar(container, id));
   }
 }
