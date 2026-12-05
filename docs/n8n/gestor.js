@@ -120,10 +120,15 @@ async function mensajeEntrante(body) {
     return consulta[1] === 'sobres' ? 'sobres' : 'saldo';
   }
 
+  // "+500 sueldo", "+80 extra": registrar lo que entro, sin salir del chat.
+  const ing = texto.match(/^\+\s*(\d+(?:[.,]\d{1,2})?)\s*(.*)$/);
+  if (ing) return registrar(() => ingreso(Number(ing[1].replace(',', '.')), ing[2].trim()));
+
   // "50 tacos #caprichos", "12.5 pasaje", "45 agua"
   const m = texto.match(/^(\d+(?:[.,]\d{1,2})?)\s+(.+)$/);
   if (!m) {
     await enviar('Esto entiendo:\n' +
+      '• *+500 sueldo* → anoto lo que te entró\n' +
       '• *4 taxi* o *20 mano de obra #hogar* → anoto el egreso (si nombras un sobre, sale de ahí)\n' +
       '• *saldo* → cuánto entró, gastaste y te queda\n' +
       '• *sobres* → cómo vas en cada sobre\n' +
@@ -153,7 +158,7 @@ async function mensajeEntrante(body) {
     if (aprendida) cats = [aprendida];
   }
   if (cats.length === 1)
-    return registrar(() => egreso(periodo, cats[0], monto, descripcion || cats[0].nombre));
+    return registrar(() => egreso(periodo, cats[0], monto, descripcion || cats[0].nombre, texto));
 
   const opciones = [
     ...(enSobre.length ? enSobre : cats.length ? [] : sobres).map(s => `• #${etiqueta(s.titulo)} (sobre ${s.titulo})`),
@@ -181,14 +186,15 @@ async function categoriaAprendida(descripcion, categorias) {
   return null;
 }
 
-// 400 = la API lo bloqueo (se pasa del sobre, periodo cerrado...): su mensaje ya lo explica.
+// 400/409 = la API lo bloqueo (se pasa del sobre, no hay saldo, periodo cerrado...):
+// su mensaje ya lo explica. Antes solo se atrapaba el 400 y un 409 tumbaba el workflow.
 async function registrar(accion) {
   try {
     await enviar(await accion());
     return 'registrado';
   } catch (e) {
-    if (e.status !== 400) throw e;
-    await enviar(`🚫 Bro, no: ${e.message}`);
+    if (![400, 409].includes(e.status)) throw e;
+    await enviar(e.texto ?? `🙈 Uy, no pude anotarlo: ${e.message}`);
     return 'bloqueado';
   }
 }
@@ -202,12 +208,48 @@ async function consumo(sobre, monto, descripcion) {
     (r.aviso ? `\n⚠️ ${r.aviso}` : '');
 }
 
-async function egreso(periodo, cat, monto, descripcion) {
+// Misma regla que la API y la web: no se gasta lo que no ha entrado. Se revisa antes de
+// mandar el egreso para responder con el dato util (cuanto te queda); si dos mensajes
+// llegaran a la vez, la API igual tiene la ultima palabra.
+// (Los consumos de un sobre no pasan por aqui: el sobre ya se desconto entero al crearlo.)
+async function disponibleDe(periodo) {
+  const r = await api('GET', `/periodos/${periodo.id}/resumen`);
+  return (periodo.saldoInicial ?? 0) + r.totalIngresos - r.totalGastos;
+}
+
+// Que paso, cuanto hay y el siguiente paso, sin salir del chat.
+function sinFondos(monto, disponible, original) {
+  const e = new Error('Sin saldo disponible.');
+  e.status = 409;
+  e.texto = disponible <= 0
+    ? `🙈 Uy, todavía no te ha entrado nada este mes, así que no tengo de dónde sacar *${plata(monto)}*.\n\n` +
+      `👉 Primero dime cuánto te entró, por ejemplo:\n*+500 sueldo*\n\n` +
+      `Y luego me vuelves a mandar *${original}* 😉`
+    : `🙈 Uy, *${plata(monto)}* es más de lo que te queda.\n` +
+      `Te quedan *${plata(disponible)}* sin repartir este mes (te faltan ${plata(monto - disponible)}).\n\n` +
+      `👉 Puedes:\n• Anotar lo que te entró: *+${Math.ceil(monto - disponible)} extra*\n• O mandarme un monto menor`;
+  return e;
+}
+
+async function ingreso(monto, descripcion) {
+  const periodo = await api('GET', '/periodos/actual');
+  const d = normal(descripcion);
+  const tipo = /sueldo|quincena|salario|pago/.test(d) ? 'SUELDO' : /extra|bono/.test(d) ? 'EXTRA' : 'OTRO';
+  await api('POST', `/periodos/${periodo.id}/ingresos`,
+    { monto, fecha: $now.toISODate(), descripcion: descripcion || 'Ingreso', tipo });
+  return `💰 Anotado: te entraron *${plata(monto)}*${descripcion ? ` (${descripcion})` : ''}.\n` +
+    `Ahora tienes *${plata(await disponibleDe(periodo))}* sin repartir este mes.`;
+}
+
+async function egreso(periodo, cat, monto, descripcion, original) {
+  const disponible = await disponibleDe(periodo);
+  if (monto > disponible) throw sinFondos(monto, disponible, original);
   await api('POST', `/periodos/${periodo.id}/gastos`,
     { monto, fecha: $now.toISODate(), descripcion, categoriaId: cat.id, esSobre: false });
   const gastos = await api('GET', `/periodos/${periodo.id}/gastos`);
   const llevas = suma(gastos.filter(g => !g.esSobre && g.categoriaId === cat.id), g => g.monto);
-  return `✅ Anotado ${plata(monto)} en *${cat.nombre}* (${descripcion}).\nEste mes llevas ${plata(llevas)} en ${cat.nombre}.`;
+  return `✅ Anotado ${plata(monto)} en *${cat.nombre}* (${descripcion}).\nEste mes llevas ${plata(llevas)} en ${cat.nombre}. ` +
+    `Te quedan ${plata(disponible - monto)} sin repartir.`;
 }
 
 // ── 2. Cada 5 minutos: avisar consumos registrados desde la web ────────────

@@ -54,6 +54,11 @@ public class Periodo
     public static bool DebeCerrarse(DateTime fechaFin, bool reabierto, int diasGracia, DateTime hoy) =>
         !reabierto && hoy.Date > fechaFin.Date.AddDays(diasGracia);
 
+    // No se gasta lo que no ha entrado: ningun movimiento puede dejar el saldo bajo cero.
+    // delta = cuanto cambia el saldo (negativo lo baja). Subirlo siempre se permite, aunque
+    // el periodo ya este en negativo por datos viejos: es justo lo que lo arregla.
+    public static bool PermiteCambio(decimal disponible, decimal delta) => delta >= 0 || disponible + delta >= 0;
+
     // ponytail: self-check en vez de un proyecto de tests aparte; correr con
     // "dotnet run -- --selftest".
     public static bool SelfCheck()
@@ -91,6 +96,12 @@ public class Periodo
         Check(DebeCerrarse(fin, false, 5, new DateTime(2026, 10, 6)), "pasada la gracia se cierra");
         Check(!DebeCerrarse(fin, true, 5, new DateTime(2027, 1, 1)), "un periodo reabierto nunca se cierra solo");
         Check(DebeCerrarse(fin, false, 0, new DateTime(2026, 10, 1)), "sin gracia se cierra al dia siguiente del fin");
+
+        Check(!PermiteCambio(0, -10), "sin ingresos no se puede gastar");
+        Check(PermiteCambio(100, -100), "gastar exactamente lo disponible se permite");
+        Check(!PermiteCambio(100, -100.01m), "un centavo de mas no se permite");
+        Check(PermiteCambio(-50, 20), "en negativo por datos viejos, subir el saldo se permite");
+        Check(!PermiteCambio(-50, -1), "en negativo, bajarlo mas no se permite");
 
         Console.WriteLine(ok ? "OK: checks de periodo pasaron." : "Uno o mas checks de periodo fallaron.");
         return ok;

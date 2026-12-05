@@ -31,6 +31,7 @@ public class IngresoService(IngresoRepository repo, PeriodoService periodos, Deu
         if (actual.DeudaId.HasValue)
             throw new InvalidOperationException("Este ingreso es el cobro de una deuda. Edítalo desde la sección de Deudas.");
         if (ing.Monto <= 0) throw new ArgumentException("El monto debe ser mayor a cero.");
+        periodos.ExigirSaldo(usuarioId, actual.PeriodoId, ing.Monto - actual.Monto, esEgreso: false);
         repo.Actualizar(usuarioId, ing);
     }
 
@@ -39,6 +40,7 @@ public class IngresoService(IngresoRepository repo, PeriodoService periodos, Deu
         var ing = repo.ObtenerPorId(usuarioId, id)
             ?? throw new KeyNotFoundException("Ingreso no encontrado.");
         periodos.ExigirAbierto(usuarioId, ing.PeriodoId);
+        periodos.ExigirSaldo(usuarioId, ing.PeriodoId, -ing.Monto, esEgreso: false);
 
         // Borrar un cobro tiene que devolverle el monto a la deuda, o quedaria
         // reportando mas cobrado de lo que realmente entro.

@@ -18,6 +18,7 @@ public class GastoService(GastoRepository repo, PeriodoService periodos, Presupu
             throw new ArgumentException("La descripcion es obligatoria.");
         if (g.Fecha == default) g.Fecha = DateTime.Today;
         categorias.ExigirPropia(usuarioId, g.CategoriaId);
+        periodos.ExigirSaldo(usuarioId, g.PeriodoId, -g.Monto, esEgreso: true);
         return repo.Guardar(g);
     }
 
@@ -38,6 +39,8 @@ public class GastoService(GastoRepository repo, PeriodoService periodos, Presupu
 
         categorias.ExigirPropia(usuarioId, g.CategoriaId);
         ValidarContraConsumos(g);
+        // Solo cuenta la diferencia: bajar el monto de un egreso siempre se permite.
+        periodos.ExigirSaldo(usuarioId, actual.PeriodoId, actual.Monto - g.Monto, esEgreso: true);
         repo.Actualizar(usuarioId, g);
     }
 

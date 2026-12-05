@@ -90,6 +90,25 @@ public class PeriodoService(PeriodoRepository repo, UsuarioRepository usuarioRep
         repo.Reabrir(usuarioId, periodoId);
     }
 
+    // Unica puerta para todo lo que baja el saldo: egresos (crear/editar), abonos a deudas
+    // y quitar o reducir ingresos. "delta" es cuanto cambia el saldo. Los mensajes dicen que
+    // paso y que hacer, no solo que no se puede.
+    // ponytail: leer y luego escribir sin bloqueo; dos egresos simultaneos podrian pasar
+    // ambos. Basta para un usuario a la vez; SELECT ... FOR UPDATE si llega a importar.
+    public void ExigirSaldo(int usuarioId, int periodoId, decimal delta, bool esEgreso)
+    {
+        decimal disponible = repo.Disponible(usuarioId, periodoId);
+        if (Periodo.PermiteCambio(disponible, delta)) return;
+
+        if (!esEgreso)
+            throw new InvalidOperationException(
+                $"No puedes quitar ese dinero: ya lo usaste en egresos y te quedarías en ${disponible + delta:N2}. " +
+                "Borra o ajusta primero algún egreso.");
+        throw new InvalidOperationException(disponible <= 0
+            ? "Todavía no tienes dinero disponible este mes. Registra primero un ingreso (tu sueldo, por ejemplo) y después el egreso."
+            : $"Este egreso es de ${-delta:N2} y solo tienes ${disponible:N2} disponibles. Registra el ingreso que falta o baja el monto.");
+    }
+
     // Unica puerta de escritura sobre un periodo. Todos los servicios que graban algo
     // ligado a un periodo pasan por aqui, para que ninguno se quede sin la validacion.
     public Periodo ExigirAbierto(int usuarioId, int periodoId)

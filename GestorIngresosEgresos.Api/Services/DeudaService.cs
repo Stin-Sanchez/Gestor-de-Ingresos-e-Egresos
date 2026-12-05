@@ -148,6 +148,10 @@ public class DeudaService(DeudaRepository repo, PeriodoService periodos, Categor
         if (monto > d.SaldoPendiente)
             throw new ArgumentException($"El monto no puede superar el saldo pendiente (${d.SaldoPendiente:N2}).");
 
+        // Abonar a una deuda que debo es un egreso del mes: tambien necesita dinero disponible.
+        if (d.Tipo == TipoDeuda.DEBO)
+            periodos.ExigirSaldo(usuarioId, periodoId, -monto, esEgreso: true);
+
         return repo.RegistrarPago(d.Tipo, deudaId, periodoId, categoriaId, monto, descripcion);
     }
 
