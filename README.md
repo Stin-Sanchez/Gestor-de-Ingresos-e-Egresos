@@ -123,7 +123,9 @@ Qué hace:
 | Disparador | Qué manda |
 |---|---|
 | Le escribes `50 tacos #caprichos` | Anota el consumo en el sobre y responde cuánto te queda. Si te pasas, la API lo bloquea y te lo dice. |
+| Le escribes `saldo` | Cuánto entró, cuánto gastaste de verdad, cuánto queda en sobres y sin repartir, y en qué categorías se fue. |
 | Le escribes `sobres` | Cómo vas en cada sobre. |
+| `saldo noviembre`, `sobres octubre` | Lo mismo para un periodo anterior. |
 | Cada 5 min | Avisa los consumos que registraste desde la web. |
 | Diario 9am | Sobres que van más rápido que el mes y servicios (`Servicios basicos`) aún en 0. |
 

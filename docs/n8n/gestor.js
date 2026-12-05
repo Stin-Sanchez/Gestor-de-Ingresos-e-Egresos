@@ -47,6 +47,54 @@ async function sobresActuales() {
 }
 
 const estado = s => `${s.porcentajeMostrado}% usado, te quedan ${plata(s.disponible)}`;
+const suma = (lista, f) => lista.reduce((t, x) => t + f(x), 0);
+
+// '' = el periodo vigente; si no, el mas reciente cuyo nombre empiece asi ("noviembre").
+async function periodoPedido(texto) {
+  if (!texto) return api('GET', '/periodos/actual');
+  return (await api('GET', '/periodos'))
+    .sort((a, b) => b.fechaInicio.localeCompare(a.fechaInicio))
+    .find(p => normal(p.nombre).startsWith(normal(texto)));
+}
+
+async function textoSobres(periodo) {
+  const sobres = await api('GET', `/periodos/${periodo.id}/sobres`);
+  return sobres.length
+    ? `📊 *Sobres — ${periodo.nombre}*\n` + sobres.map(s => `• ${s.titulo}: ${estado(s)}`).join('\n')
+    : `${periodo.nombre} no tiene sobres. Reparte el sueldo desde la app.`;
+}
+
+// Mismo saldo que la web (inicial + ingresos - egresos; un sobre cuenta entero al crearlo),
+// pero separando lo gastado de verdad de lo que sigue guardado en sobres.
+async function textoSaldo(periodo) {
+  const [ingresos, gastos, sobres] = await Promise.all([
+    api('GET', `/periodos/${periodo.id}/ingresos`),
+    api('GET', `/periodos/${periodo.id}/gastos`),
+    api('GET', `/periodos/${periodo.id}/sobres`),
+  ]);
+  const entro = suma(ingresos, i => i.monto);
+  const inicial = periodo.saldoInicial ?? 0;
+  const sinRepartir = inicial + entro - suma(gastos, g => g.monto);
+  const enSobres = suma(sobres, s => Math.max(s.disponible, 0));
+
+  const porCategoria = {};
+  const anotar = (cat, monto) => { if (monto > 0) porCategoria[cat || 'Sin categoría'] = (porCategoria[cat || 'Sin categoría'] ?? 0) + monto; };
+  gastos.filter(g => !g.esSobre).forEach(g => anotar(g.categoriaNombre, g.monto));
+  sobres.forEach(s => anotar(s.categoriaNombre, s.gastado));
+  const gastado = suma(Object.values(porCategoria), m => m);
+
+  const desglose = Object.entries(porCategoria).sort((a, b) => b[1] - a[1])
+    .map(([cat, m]) => `• ${cat}: ${plata(m)} (${Math.round(m / gastado * 100)}%)`).join('\n');
+
+  return `💰 *${periodo.nombre}*${periodo.estado === 'CERRADO' ? ' (cerrado)' : ''}\n` +
+    (inicial ? `Saldo inicial: ${plata(inicial)}\n` : '') +
+    `Entró: ${plata(entro)}\n` +
+    `Gastado de verdad: ${plata(gastado)}\n` +
+    `Guardado en sobres sin usar: ${plata(enSobres)}\n` +
+    `Sin repartir: ${plata(sinRepartir)}\n` +
+    `👉 *Te queda: ${plata(enSobres + sinRepartir)}*` +
+    (desglose ? `\n\n*¿En qué se fue?*\n${desglose}` : '');
+}
 
 // ── 1. Mensaje entrante: registrar un gasto o responder una consulta ───────
 async function mensajeEntrante(body) {
@@ -60,24 +108,29 @@ async function mensajeEntrante(body) {
 
   const texto = (d.message?.conversation || d.message?.extendedTextMessage?.text || '').trim();
   if (!texto) return 'ignorado';
-  const t = normal(texto);
-
-  const { sobres } = await sobresActuales();
-
-  if (['sobres', 'resumen', 'como voy', 'como voy?'].includes(t)) {
-    await enviar(sobres.length
-      ? '📊 *Tus sobres*\n' + sobres.map(s => `• ${s.titulo}: ${estado(s)}`).join('\n')
-      : 'Este periodo no tiene sobres. Reparte el sueldo desde la app.');
-    return 'resumen';
+  // Consultas: "saldo", "sobres", con un periodo opcional detras ("saldo noviembre").
+  const consulta = normal(texto).replace(/[?¿!.]/g, '').match(/^(saldo|resumen|como voy|sobres)\s*(.*)$/);
+  if (consulta) {
+    const periodo = await periodoPedido(consulta[2]);
+    if (!periodo) {
+      await enviar(`No encuentro el periodo "${consulta[2]}". Prueba con el mes, ej: *saldo noviembre*.`);
+      return 'sin periodo';
+    }
+    await enviar(consulta[1] === 'sobres' ? await textoSobres(periodo) : await textoSaldo(periodo));
+    return consulta[1] === 'sobres' ? 'sobres' : 'saldo';
   }
 
   // "50 tacos #caprichos", "12.5 pasaje", "45 agua"
   const m = texto.match(/^(\d+(?:[.,]\d{1,2})?)\s+(.+)$/);
   if (!m) {
-    await enviar('Anótame así: *50 tacos #caprichos* (monto, qué fue y el sobre).\n' +
-      'O escribe *sobres* para ver cómo vas.');
+    await enviar('Esto entiendo:\n' +
+      '• *50 tacos #caprichos* → anoto el gasto en ese sobre\n' +
+      '• *saldo* → cuánto entró, gastaste y te queda\n' +
+      '• *sobres* → cómo vas en cada sobre\n' +
+      'Agrega el mes para ver otro periodo: *saldo noviembre*.');
     return 'ayuda';
   }
+  const { sobres } = await sobresActuales();
   const monto = Number(m[1].replace(',', '.'));
   let descripcion = m[2].replace(/#\S+/g, '').trim();
 
