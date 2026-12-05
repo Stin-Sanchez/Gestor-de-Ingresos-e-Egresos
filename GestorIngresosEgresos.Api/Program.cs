@@ -74,7 +74,14 @@ forwarded.KnownProxies.Clear();
 app.UseForwardedHeaders(forwarded);
 
 app.UseDefaultFiles();
-app.UseStaticFiles();
+// Sin Cache-Control el navegador decide a ojo cuanto guardar cada archivo, y en el movil
+// (sobre todo la app instalada) mezclaba un index.html viejo con el main.js nuevo: la app
+// quedaba en blanco tras el login. "no-cache" no quita la cache, obliga a revalidar con
+// el ETag en cada carga: si no cambio, el servidor responde 304 sin reenviar nada.
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache"
+});
 
 app.UseExceptionHandler(handler => handler.Run(async ctx =>
 {
