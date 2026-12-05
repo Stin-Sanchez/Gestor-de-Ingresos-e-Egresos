@@ -3,73 +3,111 @@ import { esc, toast, confirmar } from "./ui.js";
 import { openModal, closeModal, alGuardar } from "./modal.js";
 import { avatarHtml, refrescarUsuario } from "./sesion.js";
 
+// Una seccion a la vez (#ajustes/<id>): antes todo iba apilado en una pagina eterna
+// y habia que hacer scroll entre perfil, contraseña y periodos para encontrar algo.
+const SECCIONES = {
+  perfil:     { titulo: "Perfil",     icono: "bi-person",       desc: "Foto y correo" },
+  seguridad:  { titulo: "Seguridad",  icono: "bi-shield-lock",  desc: "Contraseña y 2 pasos" },
+  periodos:   { titulo: "Periodos",   icono: "bi-calendar3",    desc: "Corte e historial" },
+  categorias: { titulo: "Categorías", icono: "bi-tags",         desc: "Clasifica tus egresos" },
+};
+
+let seccion = "perfil";
 let perfil = null;
 let config = null;
 let periodos = [];
 let categorias = [];
 
-export async function render(container) {
-  [perfil, config, periodos, categorias] = await Promise.all([
-    api.get("/perfil"),
-    api.get("/periodos/config"),
-    api.get("/periodos"),
-    api.get("/categorias"),
-  ]);
-  container.innerHTML = vista();
+export async function render(container, sub = seccion) {
+  seccion = SECCIONES[sub] ? sub : "perfil";
+  if (seccion === "perfil" || seccion === "seguridad") perfil = await api.get("/perfil");
+  if (seccion === "periodos") [config, periodos] = await Promise.all([api.get("/periodos/config"), api.get("/periodos")]);
+  if (seccion === "categorias") categorias = await api.get("/categorias");
+
+  const s = SECCIONES[seccion];
+  container.innerHTML = `
+    <h1 class="h5 fw-semibold mb-3">Ajustes</h1>
+    <div class="ajustes-layout">
+      <nav class="ajustes-nav nav flex-column gap-1" aria-label="Secciones de ajustes">
+        ${Object.entries(SECCIONES).map(([id, x]) => `
+          <a href="#ajustes/${id}" class="nav-link ${id === seccion ? "active" : ""}" ${id === seccion ? `aria-current="page"` : ""}>
+            <i class="bi ${x.icono}"></i><span>${x.titulo}<small>${x.desc}</small></span>
+          </a>`).join("")}
+      </nav>
+      <div>
+        <h2 class="h6 fw-semibold mb-1">${s.titulo}</h2>
+        <p class="text-muted-app mb-3" style="font-size:.8125rem">${s.desc}</p>
+        ${VISTAS[seccion]()}
+      </div>
+    </div>`;
   bind(container);
 }
 
-function vista() {
-  return `
-    <h1 class="h5 fw-semibold mb-3">Ajustes</h1>
-
-    <div class="surface p-3 p-md-4 mb-3">
-      <div class="label mb-3">Perfil</div>
+const VISTAS = {
+  perfil: () => `
+    <div class="surface p-3 p-md-4">
       <div class="d-flex align-items-center gap-3 flex-wrap mb-4">
         ${avatarHtml(perfil, "avatar-lg")}
         <div>
           <div class="fw-medium">${esc(perfil.username)}</div>
-          <div class="text-muted-app" style="font-size:.8125rem">${esc(perfil.email || "Sin correo")}</div>
           <div class="d-flex gap-2 mt-2">
             <label class="btn btn-quiet btn-sm mb-0">
               <i class="bi bi-upload me-1"></i>Cambiar foto
               <input type="file" id="in-avatar" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
             </label>
-            ${perfil.avatar ? `<button class="btn btn-quiet btn-sm" id="btn-quitar-avatar" aria-label="Quitar foto"><i class="bi bi-trash"></i></button>` : ""}
+            ${perfil.avatar ? `<button class="btn btn-quiet btn-sm" id="btn-quitar-avatar"><i class="bi bi-trash me-1"></i>Quitar</button>` : ""}
           </div>
           <div class="form-text">PNG, JPG, GIF o WEBP. Máximo 2 MB.</div>
         </div>
       </div>
-
-      <form id="form-perfil" class="row g-3" style="max-width:26rem">
+      <form id="form-perfil" class="row g-3">
         <div class="col-12">
           <label class="form-label" for="in-email">Correo</label>
-          <input type="email" class="form-control" id="in-email" value="${esc(perfil.email ?? "")}" placeholder="opcional">
+          <input type="email" class="form-control" id="in-email" value="${esc(perfil.email ?? "")}" placeholder="opcional" autocomplete="email">
         </div>
         <div class="col-12"><button class="btn btn-primary btn-sm" type="submit">Guardar cambios</button></div>
       </form>
-    </div>
+    </div>`,
 
+  seguridad: () => `
     <div class="surface p-3 p-md-4 mb-3">
-      <div class="label mb-3">Contraseña</div>
-      <form id="form-password" class="row g-3" style="max-width:26rem">
+      <div class="fw-medium mb-3">Cambiar contraseña</div>
+      <form id="form-password" class="row g-3">
         <div class="col-12">
           <label class="form-label" for="in-actual">Contraseña actual</label>
           <input type="password" class="form-control" id="in-actual" autocomplete="current-password" required>
         </div>
         <div class="col-12">
           <label class="form-label" for="in-nueva">Nueva contraseña</label>
-          <input type="password" class="form-control" id="in-nueva" autocomplete="new-password" required>
+          <input type="password" class="form-control" id="in-nueva" autocomplete="new-password" minlength="8" required>
           <div class="form-text">Mínimo 8 caracteres.</div>
         </div>
         <div class="col-12"><button class="btn btn-primary btn-sm" type="submit">Cambiar contraseña</button></div>
       </form>
     </div>
+    <div class="surface p-3 p-md-4">
+      <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap">
+        <div>
+          <div class="fw-medium mb-1">Verificación en dos pasos
+            ${perfil.dobleFactor
+              ? `<span class="chip chip-OK ms-1"><i class="bi bi-shield-check me-1"></i>Activa</span>`
+              : `<span class="chip chip-neutral ms-1">Desactivada</span>`}
+          </div>
+          <div class="text-muted-app" style="font-size:.8125rem">
+            Pide un código de tu app de autenticación (Google Authenticator, Authy, 1Password…)
+            además de la contraseña cada vez que inicias sesión.
+          </div>
+        </div>
+        ${perfil.dobleFactor
+          ? `<button class="btn btn-quiet btn-sm" id="btn-2fa-off">Desactivar</button>`
+          : `<button class="btn btn-primary btn-sm" id="btn-2fa-on"><i class="bi bi-shield-lock me-1"></i>Activar</button>`}
+      </div>
+    </div>`,
 
+  periodos: () => `
     <div class="surface p-3 p-md-4 mb-3">
-      <div class="label mb-3">Periodos</div>
-
-      <form id="form-periodos" class="row g-3 mb-4" style="max-width:34rem">
+      <div class="fw-medium mb-3">Configuración</div>
+      <form id="form-periodos" class="row g-3">
         <div class="col-12 col-sm-6">
           <label class="form-label" for="in-corte">Día de corte</label>
           <input type="number" min="1" max="31" class="form-control" id="in-corte" value="${config.diaCorte}">
@@ -85,8 +123,9 @@ function vista() {
           <div class="form-text">Solo afecta a los periodos que se creen después; los existentes conservan sus fechas.</div>
         </div>
       </form>
-
-      <div class="label mb-2">Historial</div>
+    </div>
+    <div class="surface">
+      <div class="fw-medium px-3 px-md-4 pt-3">Historial</div>
       <div class="table-responsive">
         <table class="table table-hover tabla-compacta">
           <thead><tr><th>Periodo</th><th>Rango</th><th>Estado</th><th style="width:6rem"></th></tr></thead>
@@ -95,16 +134,16 @@ function vista() {
           </tbody>
         </table>
       </div>
-    </div>
+    </div>`,
 
-    <div class="surface p-3 p-md-4 mb-3">
-      <div class="label mb-3">Categorías</div>
-      <form id="form-categoria" class="d-flex gap-2 mb-3" style="max-width:26rem">
+  categorias: () => `
+    <div class="surface p-3 p-md-4">
+      <form id="form-categoria" class="d-flex gap-2 mb-3">
         <label class="visually-hidden" for="in-categoria">Nueva categoría</label>
         <input type="text" class="form-control" id="in-categoria" maxlength="50" placeholder="Nueva categoría" required>
         <button class="btn btn-primary btn-sm text-nowrap" type="submit"><i class="bi bi-plus-lg me-1"></i>Agregar</button>
       </form>
-      <div class="table-responsive" style="max-width:34rem">
+      <div class="table-responsive">
         <table class="table table-hover tabla-compacta">
           <tbody>
             ${categorias.map(c => `
@@ -118,28 +157,8 @@ function vista() {
           </tbody>
         </table>
       </div>
-    </div>
-
-    <div class="surface p-3 p-md-4">
-      <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap">
-        <div>
-          <div class="label mb-1">Verificación en dos pasos</div>
-          <div style="font-size:.875rem">
-            ${perfil.dobleFactor
-              ? `<span class="chip chip-OK"><i class="bi bi-shield-check me-1"></i>Activa</span>`
-              : `<span class="chip chip-neutral">Desactivada</span>`}
-          </div>
-          <div class="text-muted-app mt-2" style="font-size:.8125rem;max-width:34rem">
-            Pide un código de tu app de autenticación (Google Authenticator, Authy, 1Password…)
-            además de la contraseña cada vez que inicias sesión.
-          </div>
-        </div>
-        ${perfil.dobleFactor
-          ? `<button class="btn btn-quiet btn-sm" id="btn-2fa-off">Desactivar</button>`
-          : `<button class="btn btn-primary btn-sm" id="btn-2fa-on"><i class="bi bi-shield-lock me-1"></i>Activar</button>`}
-      </div>
-    </div>`;
-}
+    </div>`,
+};
 
 function rango(p) {
   const f = (iso) => new Date(iso).toLocaleDateString("es-ES", { day: "2-digit", month: "short" });
@@ -163,7 +182,7 @@ function filaPeriodo(p) {
 }
 
 function bind(container) {
-  container.querySelector("#form-periodos").onsubmit = async (e) => {
+  container.querySelector("#form-periodos")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
       await api.put("/periodos/config", {
@@ -173,7 +192,7 @@ function bind(container) {
       await render(container);
       toast("Configuración de periodos guardada.");
     } catch (err) { toast(err.message, "danger"); }
-  };
+  });
 
   for (const tr of container.querySelectorAll("tr[data-pid]")) {
     const id = Number(tr.dataset.pid);
@@ -194,7 +213,7 @@ function bind(container) {
     });
   }
 
-  container.querySelector("#in-avatar").onchange = async (e) => {
+  container.querySelector("#in-avatar")?.addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
@@ -203,7 +222,7 @@ function bind(container) {
       await render(container);
       toast("Foto actualizada.");
     } catch (err) { toast(err.message, "danger"); }
-  };
+  });
 
   container.querySelector("#btn-quitar-avatar")?.addEventListener("click", async () => {
     try {
@@ -214,7 +233,7 @@ function bind(container) {
     } catch (err) { toast(err.message, "danger"); }
   });
 
-  container.querySelector("#form-perfil").onsubmit = async (e) => {
+  container.querySelector("#form-perfil")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
       await api.put("/perfil", { email: container.querySelector("#in-email").value });
@@ -222,9 +241,9 @@ function bind(container) {
       await render(container);
       toast("Perfil actualizado.");
     } catch (err) { toast(err.message, "danger"); }
-  };
+  });
 
-  container.querySelector("#form-password").onsubmit = async (e) => {
+  container.querySelector("#form-password")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
       await api.put("/perfil/password", {
@@ -234,16 +253,16 @@ function bind(container) {
       e.target.reset();
       toast("Contraseña cambiada.");
     } catch (err) { toast(err.message, "danger"); }
-  };
+  });
 
-  container.querySelector("#form-categoria").onsubmit = async (e) => {
+  container.querySelector("#form-categoria")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
       await api.post("/categorias", { nombre: container.querySelector("#in-categoria").value });
       await render(container);
       toast("Categoría agregada.");
     } catch (err) { toast(err.message, "danger"); }
-  };
+  });
 
   for (const tr of container.querySelectorAll("tr[data-cid]")) {
     const cat = categorias.find(c => c.id === Number(tr.dataset.cid));
