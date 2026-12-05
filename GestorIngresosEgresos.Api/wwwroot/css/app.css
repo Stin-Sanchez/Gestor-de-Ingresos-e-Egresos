@@ -344,3 +344,114 @@ tr:hover .row-actions, tr:focus-within .row-actions { opacity: 1; }
   padding: .5rem .625rem;
   border-radius: .375rem;
 }
+
+/* ── Accesibilidad e interaccion ──────────────────────────────────────── */
+/* Foco visible solo con teclado: el anillo del mouse molesta, el del teclado es obligatorio. */
+:focus-visible {
+  outline: 2px solid var(--app-accent);
+  outline-offset: 2px;
+}
+.btn:focus-visible, .nav-link:focus-visible { box-shadow: none; }
+
+button, [role="button"], .nav-link, .sobre-card, .cat-fila { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+[aria-busy="true"] { cursor: progress; opacity: .7; }
+
+/* Los botones de solo icono median ~24px: con el dedo se fallan. 44px en tactil (WCAG 2.5.5),
+   36px con mouse para no inflar la tabla de escritorio. */
+.btn-icon {
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+  display: inline-grid;
+  place-items: center;
+}
+@media (pointer: coarse) {
+  .btn-icon, .btn-sm { min-width: 2.75rem; min-height: 2.75rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+  }
+}
+
+/* iOS hace zoom al enfocar un campo con letra menor a 16px y no lo deshace. */
+/* Incluye .input-group-sm, que Bootstrap achica con mas especificidad. */
+@media (max-width: 767.98px) {
+  .form-control, .form-select, .input-group-text,
+  .input-group-sm > .form-control, .input-group-sm > .input-group-text { font-size: 1rem; }
+}
+@media (pointer: coarse) {
+  .form-control, .form-select { min-height: 2.75rem; }
+}
+
+/* ── Navegacion movil: barra de pestañas inferior ─────────────────────── */
+/* Cuatro secciones caben a la vista, al alcance del pulgar; el menu hamburguesa las escondia. */
+.tabbar {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 1030;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  background: var(--app-sidebar);
+  border-top: 1px solid var(--app-border);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.tabbar .nav-link {
+  flex-direction: column;
+  gap: .125rem;
+  padding: .5rem .25rem;
+  min-height: 3.5rem;
+  border-radius: 0;
+  font-size: .6875rem;
+  justify-content: center;
+}
+.tabbar .nav-link i { font-size: 1.25rem; }
+.tabbar .nav-link.active { background: transparent; }
+
+/* Espacio para que la barra y el boton flotante no tapen el final de la pagina. */
+@media (max-width: 767.98px) {
+  #app-view main { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+  #toast-container {
+    top: auto !important;
+    bottom: calc(4rem + env(safe-area-inset-bottom));
+    left: 0;
+    right: 0;
+  }
+}
+
+/* Accion principal en movil: registrar un egreso, en la zona del pulgar. */
+.fab {
+  position: fixed;
+  right: 1rem;
+  bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  z-index: 1020;
+  border-radius: 999px;
+  padding: .75rem 1.125rem;
+  font-weight: 500;
+  box-shadow: 0 4px 14px rgb(0 0 0 / .18);
+}
+
+/* ── Ritmo de gasto del periodo ───────────────────────────────────────── */
+.ritmo .progress { height: .5rem; }
+.ritmo-OK { background-color: var(--app-pos); }
+.ritmo-ALERTA { background-color: #d9a406; }
+.ritmo-EXCEDIDO { background-color: var(--app-neg); }
+
+/* ── Gastos por categoria: barras ordenadas en vez de dona ────────────── */
+.cat-fila {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: .5rem;
+  padding: .5rem .5rem;
+  color: inherit;
+}
+.cat-fila:hover { background: color-mix(in srgb, var(--app-text) 4%, transparent); }
+.cat-fila.activa { background: color-mix(in srgb, var(--app-accent) 10%, transparent); }
+.cat-fila .progress { height: .375rem; margin-top: .375rem; }
+.cat-barra { background-color: var(--app-accent); }
+.cat-barra-sin { background-color: #d9a406; }

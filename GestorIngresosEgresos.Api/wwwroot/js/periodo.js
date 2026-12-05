@@ -1,6 +1,6 @@
 import { api } from "./api.js";
 import { money, dateInputValue, fechaCorta, esc, toast, confirmar } from "./ui.js";
-import { openModal, closeModal } from "./modal.js";
+import { openModal, closeModal, alGuardar } from "./modal.js";
 
 const POR_PAGINA = 12;
 
@@ -9,7 +9,7 @@ let periodo = null;
 let ingresos = [];
 let gastos = [];
 let categorias = [];
-let chart = null;
+let filtroCat = null; // categoria elegida en el panel; filtra la tabla
 let busqueda = "";
 let pagina = 1;
 
@@ -47,6 +47,7 @@ async function cargarPeriodo(container) {
   ]);
 
   busqueda = "";
+  filtroCat = null;
   pagina = 1;
   container.innerHTML = vista();
   bind(container);
@@ -76,19 +77,21 @@ function movimientos() {
     ...gastos.map(g => ({ ...g, __tipo: "gasto" })),
   ].sort((a, b) => new Date(b.fecha) - new Date(a.fecha) || b.id - a.id);
 
-  if (!busqueda) return todos;
   const q = busqueda.toLowerCase();
   return todos.filter(m =>
-    (m.descripcion || "").toLowerCase().includes(q) ||
-    (m.categoriaNombre || "").toLowerCase().includes(q));
+    (filtroCat === null || (m.__tipo === "gasto" && nombreCategoria(m) === filtroCat)) &&
+    (!q || (m.descripcion || "").toLowerCase().includes(q) || (m.categoriaNombre || "").toLowerCase().includes(q)));
 }
+
+const SIN_CATEGORIA = "Sin categoría";
+const nombreCategoria = (g) => g.categoriaNombre || SIN_CATEGORIA;
 
 function cabecera(titulo) {
   return `
     <div class="d-flex align-items-center gap-2 flex-wrap">
-      <button class="btn btn-icon" id="btn-prev-mes" title="Mes anterior"><i class="bi bi-chevron-left"></i></button>
-      <h1 class="h5 mb-0 fw-semibold">${esc(titulo)}</h1>
-      <button class="btn btn-icon" id="btn-next-mes" title="Mes siguiente"><i class="bi bi-chevron-right"></i></button>
+      <button class="btn btn-icon" id="btn-prev-mes" title="Mes anterior" aria-label="Mes anterior"><i class="bi bi-chevron-left"></i></button>
+      <h1 class="h5 mb-0 fw-semibold" aria-live="polite">${esc(titulo)}</h1>
+      <button class="btn btn-icon" id="btn-next-mes" title="Mes siguiente" aria-label="Mes siguiente"><i class="bi bi-chevron-right"></i></button>
       ${cerrado() ? `<span class="chip chip-neutral"><i class="bi bi-lock me-1"></i>Cerrado</span>` : ""}
     </div>`;
 }
@@ -99,45 +102,102 @@ function vista() {
   return `
     ${cabecera(periodo.nombre)}
 
-    <div class="row g-3 mt-1 mb-3">
-      ${tile("Saldo", saldo, saldo < 0 ? "text-neg" : "")}
-      ${tile("Ingresos", totalIngresos, "text-pos")}
-      ${tile("Gastos", totalGastos, "text-neg")}
+    <div class="row g-2 g-sm-3 mt-1 mb-3">
+      ${tile("Saldo", saldo, saldo < 0 ? "text-neg" : "", "col-12 col-sm-4")}
+      ${tile("Ingresos", totalIngresos, "text-pos", "col-6 col-sm-4")}
+      ${tile("Gastos", totalGastos, "text-neg", "col-6 col-sm-4")}
     </div>
+
+    ${ritmoHtml(totalIngresos + (periodo.saldoInicial ?? 0), totalGastos)}
 
     <div class="row g-3">
       <div class="col-12 col-xl-8">
         <div class="surface">
           <div class="d-flex justify-content-between align-items-center gap-2 p-3 flex-wrap" style="border-bottom:1px solid var(--app-border)">
-            <div class="input-group input-group-sm" style="max-width:260px">
-              <span class="input-group-text bg-transparent" style="border-color:var(--app-border)"><i class="bi bi-search text-muted-app"></i></span>
-              <input type="search" class="form-control" id="buscar" placeholder="Buscar…">
+            <div class="input-group input-group-sm flex-grow-1" style="max-width:320px">
+              <span class="input-group-text bg-transparent" style="border-color:var(--app-border)"><i class="bi bi-search text-muted-app" aria-hidden="true"></i></span>
+              <input type="search" class="form-control" id="buscar" placeholder="Buscar…" aria-label="Buscar movimientos">
             </div>
             <div class="d-flex gap-2">
-              <button class="btn btn-quiet btn-sm" id="btn-nuevo-ingreso" ${cerrado() ? "disabled" : ""}><i class="bi bi-plus-lg me-1 text-pos"></i>Ingreso</button>
-              <button class="btn btn-quiet btn-sm" id="btn-nuevo-gasto" ${cerrado() ? "disabled" : ""}><i class="bi bi-plus-lg me-1 text-neg"></i>Egreso</button>
+              <button class="btn btn-quiet btn-sm" id="btn-nuevo-ingreso" ${cerrado() ? "disabled" : ""}><i class="bi bi-plus-lg me-1 text-pos" aria-hidden="true"></i>Ingreso</button>
+              <!-- En movil el egreso lo lleva el boton flotante, en la zona del pulgar. -->
+              <button class="btn btn-primary btn-sm d-none d-md-inline-block" id="btn-nuevo-gasto" ${cerrado() ? "disabled" : ""}><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Egreso</button>
             </div>
           </div>
+          <div id="filtro-activo"></div>
           <div id="zona-tabla">${tablaHtml()}</div>
         </div>
       </div>
 
       <div class="col-12 col-xl-4">
         <div class="surface p-3">
-          <div class="label mb-3">Gastos por categoría</div>
-          ${gastos.length ? `<canvas id="chart-categorias" height="220"></canvas>` : `<div class="empty-state py-4">Sin gastos</div>`}
+          <div class="label mb-2">Gastos por categoría</div>
+          <div id="zona-categorias">${categoriasHtml(totalGastos)}</div>
         </div>
       </div>
-    </div>`;
+    </div>
+
+    ${cerrado() ? "" : `<button class="btn btn-primary fab d-md-none" id="btn-fab-gasto"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Egreso</button>`}`;
 }
 
-function tile(label, valor, clase) {
-  return `<div class="col-12 col-sm-4">
+function tile(label, valor, clase, col) {
+  return `<div class="${col}">
       <div class="surface tile">
         <div class="label">${label}</div>
         <div class="tile-value numeric ${clase}">${money(valor)}</div>
       </div>
     </div>`;
+}
+
+// Responde la pregunta de fondo: ¿estoy gastando mas de lo que entra? Los sobres cuentan
+// enteros, igual que en el saldo, porque esa plata ya esta separada.
+function ritmoHtml(entro, usado) {
+  if (entro <= 0) {
+    return usado > 0
+      ? `<div class="surface p-3 mb-3 ritmo" style="font-size:.875rem"><i class="bi bi-exclamation-triangle me-1" style="color:#d9a406" aria-hidden="true"></i>
+          Registraste gastos pero ningún ingreso este mes.</div>`
+      : "";
+  }
+  const pct = Math.round(usado / entro * 100);
+  const estado = pct >= 100 ? "EXCEDIDO" : pct >= 80 ? "ALERTA" : "OK";
+  const mensaje = pct >= 100 ? `Gastaste ${money(usado - entro)} más de lo que entró.`
+    : pct >= 80 ? `Te queda poco margen: ${money(entro - usado)}.`
+    : `Vas bien: te quedan ${money(entro - usado)}.`;
+  return `
+    <div class="surface p-3 mb-3 ritmo">
+      <div class="d-flex justify-content-between align-items-baseline gap-2 flex-wrap" style="font-size:.875rem">
+        <span>Usaste el <strong class="numeric">${pct}%</strong> de lo que entró</span>
+        <span class="text-muted-app">${mensaje}</span>
+      </div>
+      <div class="progress mt-2" role="progressbar" aria-label="Porcentaje usado de lo que entró"
+           aria-valuenow="${Math.min(pct, 100)}" aria-valuemin="0" aria-valuemax="100">
+        <div class="progress-bar ritmo-${estado}" style="width:${Math.min(pct, 100)}%"></div>
+      </div>
+    </div>`;
+}
+
+// Barras ordenadas en vez de dona: con 8+ categorias la dona no se lee, y esto es texto
+// (accesible) con el monto y el porcentaje a la vista. Tocar una filtra la tabla.
+function categoriasHtml(total) {
+  if (!gastos.length) return `<div class="empty-state py-4">Sin gastos</div>`;
+  const porCategoria = new Map();
+  for (const g of gastos) porCategoria.set(nombreCategoria(g), (porCategoria.get(nombreCategoria(g)) ?? 0) + g.monto);
+  const orden = [...porCategoria.entries()].sort((a, b) => b[1] - a[1]);
+  const mayor = orden[0][1];
+
+  return orden.map(([cat, monto]) => {
+    const sin = cat === SIN_CATEGORIA;
+    return `
+      <button type="button" class="cat-fila ${filtroCat === cat ? "activa" : ""}" data-cat="${esc(cat)}" aria-pressed="${filtroCat === cat}">
+        <span class="d-flex justify-content-between gap-2" style="font-size:.875rem">
+          <span class="text-truncate">${sin ? `<i class="bi bi-question-circle me-1" style="color:#d9a406" aria-hidden="true"></i>` : ""}${esc(cat)}</span>
+          <span class="numeric text-nowrap">${money(monto)} <span class="text-muted-app">${Math.round(monto / total * 100)}%</span></span>
+        </span>
+        <span class="progress d-flex" aria-hidden="true"><span class="progress-bar ${sin ? "cat-barra-sin" : "cat-barra"}" style="width:${monto / mayor * 100}%"></span></span>
+      </button>`;
+  }).join("") + (porCategoria.has(SIN_CATEGORIA)
+    ? `<div class="text-muted-app mt-2 px-2" style="font-size:.75rem">Ponle categoría a lo que está en "${SIN_CATEGORIA}" para saber en qué se te va.</div>`
+    : "");
 }
 
 function tablaHtml() {
@@ -166,9 +226,9 @@ function paginacionHtml(total, paginas, desde, enPagina) {
     <div class="d-flex justify-content-between align-items-center gap-2 p-3 flex-wrap" style="border-top:1px solid var(--app-border)">
       <span class="text-muted-app numeric" style="font-size:.8125rem">${desde + 1}–${desde + enPagina} de ${total}</span>
       <div class="d-flex align-items-center gap-1">
-        <button class="btn btn-icon" id="btn-pag-prev" ${pagina === 1 ? "disabled" : ""} title="Anterior"><i class="bi bi-chevron-left"></i></button>
+        <button class="btn btn-icon" id="btn-pag-prev" ${pagina === 1 ? "disabled" : ""} title="Anterior" aria-label="Página anterior"><i class="bi bi-chevron-left"></i></button>
         <span class="numeric px-2" style="font-size:.8125rem">${pagina} / ${paginas}</span>
-        <button class="btn btn-icon" id="btn-pag-next" ${pagina === paginas ? "disabled" : ""} title="Siguiente"><i class="bi bi-chevron-right"></i></button>
+        <button class="btn btn-icon" id="btn-pag-next" ${pagina === paginas ? "disabled" : ""} title="Siguiente" aria-label="Página siguiente"><i class="bi bi-chevron-right"></i></button>
       </div>
     </div>`;
 }
@@ -195,47 +255,11 @@ function filaHtml(m) {
       <td class="text-end numeric fw-medium ${esIngreso ? "text-pos" : ""}">${esIngreso ? "+" : "−"}${money(m.monto)}</td>
       <td class="text-end">
         <span class="row-actions">
-          ${ligadoADeuda || cerrado() ? "" : `<button class="btn btn-icon btn-editar" title="Editar"><i class="bi bi-pencil"></i></button>`}
-          ${cerrado() ? "" : `<button class="btn btn-icon danger btn-eliminar" title="Eliminar"><i class="bi bi-trash"></i></button>`}
+          ${ligadoADeuda || cerrado() ? "" : `<button class="btn btn-icon btn-editar" title="Editar" aria-label="Editar ${esc(m.descripcion)}"><i class="bi bi-pencil"></i></button>`}
+          ${cerrado() ? "" : `<button class="btn btn-icon danger btn-eliminar" title="Eliminar" aria-label="Eliminar ${esc(m.descripcion)}"><i class="bi bi-trash"></i></button>`}
         </span>
       </td>
     </tr>`;
-}
-
-function dibujarChart() {
-  const ctx = document.getElementById("chart-categorias");
-  if (!ctx) return;
-
-  const porCategoria = new Map();
-  for (const g of gastos) {
-    const key = g.categoriaNombre || "Sin categoría";
-    porCategoria.set(key, (porCategoria.get(key) ?? 0) + g.monto);
-  }
-  const orden = [...porCategoria.entries()].sort((a, b) => b[1] - a[1]);
-  const css = getComputedStyle(document.body);
-
-  chart?.destroy();
-  chart = new Chart(ctx, {
-    type: "doughnut",
-    data: {
-      labels: orden.map(([k]) => k),
-      datasets: [{
-        data: orden.map(([, v]) => v),
-        backgroundColor: ["#2f6df6", "#0d9c6e", "#e07b26", "#9b5de5", "#d9a406", "#dc3a4b", "#4cc9f0", "#8b93a1"],
-        borderWidth: 0,
-      }],
-    },
-    options: {
-      cutout: "62%",
-      plugins: {
-        legend: {
-          position: "bottom",
-          labels: { color: css.getPropertyValue("--app-muted").trim(), boxWidth: 8, boxHeight: 8, usePointStyle: true, font: { size: 11 } },
-        },
-        tooltip: { callbacks: { label: (c) => ` ${c.label}: ${money(c.parsed)}` } },
-      },
-    },
-  });
 }
 
 function bindNav(container) {
@@ -243,10 +267,31 @@ function bindNav(container) {
   document.getElementById("btn-next-mes").onclick = () => cambiarMes(container, 1);
 }
 
-// Solo repinta la tabla: el grafico y la busqueda no deben perderse al pasar de pagina.
+// Solo repinta la tabla: el panel y la busqueda no deben perderse al pasar de pagina.
 function repintarTabla(container) {
+  container.querySelector("#filtro-activo").innerHTML = filtroCat === null ? "" : `
+    <div class="d-flex align-items-center gap-2 px-3 pt-3" style="font-size:.8125rem">
+      <span class="text-muted-app">Mostrando egresos de</span>
+      <button type="button" class="chip chip-neutral bg-transparent" id="btn-quitar-filtro" aria-label="Quitar filtro ${esc(filtroCat)}">
+        ${esc(filtroCat)} <i class="bi bi-x" aria-hidden="true"></i>
+      </button>
+    </div>`;
+  container.querySelector("#btn-quitar-filtro")?.addEventListener("click", () => filtrar(container, null));
   container.querySelector("#zona-tabla").innerHTML = tablaHtml();
   bindTabla(container);
+}
+
+function filtrar(container, cat) {
+  filtroCat = filtroCat === cat ? null : cat;
+  pagina = 1;
+  container.querySelector("#zona-categorias").innerHTML = categoriasHtml(totales().totalGastos);
+  bindCategorias(container);
+  repintarTabla(container);
+}
+
+function bindCategorias(container) {
+  for (const b of container.querySelectorAll(".cat-fila"))
+    b.onclick = () => filtrar(container, b.dataset.cat);
 }
 
 function bindTabla(container) {
@@ -270,6 +315,7 @@ function bind(container) {
   bindNav(container);
   document.getElementById("btn-nuevo-ingreso").onclick = () => formIngreso(container);
   document.getElementById("btn-nuevo-gasto").onclick = () => formGasto(container);
+  document.getElementById("btn-fab-gasto")?.addEventListener("click", () => formGasto(container));
 
   document.getElementById("buscar").oninput = (e) => {
     busqueda = e.target.value;
@@ -278,14 +324,14 @@ function bind(container) {
   };
 
   bindTabla(container);
-  dibujarChart();
+  bindCategorias(container);
 }
 
 function formIngreso(container, ing) {
   const body = openModal(ing ? "Editar ingreso" : "Nuevo ingreso", `
     <div class="row g-3">
       <div class="col-7"><label class="form-label" for="f-monto">Monto</label>
-        <input type="number" step="0.01" min="0" class="form-control" id="f-monto" value="${ing?.monto ?? ""}" autofocus></div>
+        <input type="number" step="0.01" min="0" inputmode="decimal" class="form-control" id="f-monto" value="${ing?.monto ?? ""}" autofocus></div>
       <div class="col-5"><label class="form-label" for="f-fecha">Fecha</label>
         <input type="date" class="form-control" id="f-fecha" value="${dateInputValue(ing?.fecha)}"></div>
       <div class="col-12"><label class="form-label" for="f-tipo">Tipo</label>
@@ -298,7 +344,7 @@ function formIngreso(container, ing) {
       <div class="col-12"><button class="btn btn-primary w-100" id="f-guardar">Guardar</button></div>
     </div>`);
 
-  body.querySelector("#f-guardar").onclick = async () => {
+  alGuardar(body, async () => {
     const payload = {
       monto: Number(body.querySelector("#f-monto").value),
       fecha: body.querySelector("#f-fecha").value,
@@ -312,14 +358,14 @@ function formIngreso(container, ing) {
       await cargarPeriodo(container);
       toast("Ingreso guardado.");
     } catch (e) { toast(e.message, "danger"); }
-  };
+  });
 }
 
 function formGasto(container, g) {
   const body = openModal(g ? "Editar egreso" : "Nuevo egreso", `
     <div class="row g-3">
       <div class="col-7"><label class="form-label" for="f-monto">Monto</label>
-        <input type="number" step="0.01" min="0" class="form-control" id="f-monto" value="${g?.monto ?? ""}" autofocus></div>
+        <input type="number" step="0.01" min="0" inputmode="decimal" class="form-control" id="f-monto" value="${g?.monto ?? ""}" autofocus></div>
       <div class="col-5"><label class="form-label" for="f-fecha">Fecha</label>
         <input type="date" class="form-control" id="f-fecha" value="${dateInputValue(g?.fecha)}"></div>
       <div class="col-12"><label class="form-label" for="f-cat">Categoría</label>
@@ -340,7 +386,7 @@ function formGasto(container, g) {
       <div class="col-12"><button class="btn btn-primary w-100" id="f-guardar">Guardar</button></div>
     </div>`);
 
-  body.querySelector("#f-guardar").onclick = async () => {
+  alGuardar(body, async () => {
     const catVal = body.querySelector("#f-cat").value;
     const payload = {
       monto: Number(body.querySelector("#f-monto").value),
@@ -356,7 +402,7 @@ function formGasto(container, g) {
       await cargarPeriodo(container);
       toast("Egreso guardado.");
     } catch (e) { toast(e.message, "danger"); }
-  };
+  });
 }
 
 async function eliminar(container, tipo, id) {
