@@ -138,5 +138,8 @@ El código del nodo vive en `docs/n8n/gestor.js`. Para probarlo y regenerar el J
 
 ```bash
 cd docs/n8n && npm i --no-save luxon && node gestor.test.mjs gestor.js
-node -e 'const f=require("fs"),w=JSON.parse(f.readFileSync("gestor-whatsapp.json"));w.nodes.find(n=>n.name==="Gestor").parameters.jsCode=f.readFileSync("gestor.js","utf8");f.writeFileSync("gestor-whatsapp.json",JSON.stringify(w,null,2)+"\n")'
+node generar.mjs
 ```
+
+`generar.mjs` escribe el JSON en ASCII puro (tildes y emojis como `\uXXXX`) para que importarlo
+no lo rompa aunque alguna herramienta lo lea como Windows-1252 en vez de UTF-8.
