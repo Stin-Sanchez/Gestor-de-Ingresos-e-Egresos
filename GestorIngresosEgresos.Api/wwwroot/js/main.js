@@ -55,8 +55,13 @@ async function navigate(ruta) {
     if (link.dataset.view === name) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  for (const section of document.querySelectorAll(".view"))
+  // Las vistas que no se ven se vacian: varias comparten ids (#btn-prev-mes...) y, ocultas
+  // pero vivas, un getElementById encontraba el boton de otra vista. Cada vista se pinta
+  // entera al entrar, asi que no se pierde nada.
+  for (const section of document.querySelectorAll(".view")) {
     section.classList.add("d-none");
+    if (section.id !== `view-${name}`) section.innerHTML = "";
+  }
 
   bootstrap.Offcanvas.getInstance(document.getElementById("mobile-nav"))?.hide();
 
