@@ -66,6 +66,16 @@ async function navigate(ruta) {
   bootstrap.Offcanvas.getInstance(document.getElementById("mobile-nav"))?.hide();
 
   const section = document.getElementById(`view-${name}`);
+  // La vista existe en el JS pero no en el HTML: es una copia vieja de index.html que
+  // quedo en cache. Una sola recarga la trae nueva; la marca evita un bucle si no basta.
+  if (!section) {
+    if (!sessionStorage.getItem("recargado")) { sessionStorage.setItem("recargado", "1"); location.reload(); return; }
+    document.querySelector("main .p-3").insertAdjacentHTML("afterbegin",
+      `<div class="surface empty-state"><i class="bi bi-arrow-clockwise d-block fs-4 mb-2"></i>
+         La app se actualizó. Ciérrala y vuelve a abrirla para cargar la versión nueva.</div>`);
+    return;
+  }
+  sessionStorage.removeItem("recargado");
   section.classList.remove("d-none");
   // Cambiar de sub-seccion no borra la vista: el menu lateral de Ajustes no parpadea.
   if (!mismaVista) section.innerHTML = `<div class="empty-state"><i class="bi bi-hourglass"></i> Cargando…</div>`;
