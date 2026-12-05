@@ -18,7 +18,7 @@ const DIA_AVISO_SERVICIOS = 5;  // desde este dia del periodo avisa servicios au
 const helpers = this.helpers;
 const memoria = $getWorkflowStaticData('global');
 const plata = n => '$' + Number(n).toFixed(2);
-const normal = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+const normal = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
 async function api(method, path, body) {
   const r = await helpers.httpRequest({
