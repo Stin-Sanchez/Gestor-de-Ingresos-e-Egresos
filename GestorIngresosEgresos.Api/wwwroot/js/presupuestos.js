@@ -1,6 +1,6 @@
 import { api } from "./api.js";
 import { money, dateInputValue, fechaCorta, esc, toast, confirmar, ESTADO_LABEL } from "./ui.js";
-import { openModal, closeModal } from "./modal.js";
+import { openModal, closeModal, alGuardar } from "./modal.js";
 
 let cursor = new Date(); // mes que se esta mostrando
 let periodo = null;
@@ -52,9 +52,9 @@ function cabecera(titulo, extra = "") {
   return `
     <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
       <div class="d-flex align-items-center gap-2 flex-wrap">
-        <button class="btn btn-icon" id="btn-prev-mes" title="Mes anterior"><i class="bi bi-chevron-left"></i></button>
+        <button class="btn btn-icon" id="btn-prev-mes" title="Mes anterior" aria-label="Mes anterior"><i class="bi bi-chevron-left"></i></button>
         <h1 class="h5 mb-0 fw-semibold">${esc(titulo)}</h1>
-        <button class="btn btn-icon" id="btn-next-mes" title="Mes siguiente"><i class="bi bi-chevron-right"></i></button>
+        <button class="btn btn-icon" id="btn-next-mes" title="Mes siguiente" aria-label="Mes siguiente"><i class="bi bi-chevron-right"></i></button>
         ${cerrado() ? `<span class="chip chip-neutral"><i class="bi bi-lock me-1"></i>Cerrado</span>` : ""}
       </div>
       ${extra}
@@ -138,8 +138,8 @@ function detalle(s) {
                 <td>${esc(c.descripcion)}</td>
                 <td class="text-end numeric fw-medium">${money(c.monto)}</td>
                 <td class="text-end">${cerrado() ? "" : `<span class="row-actions">
-                  <button class="btn btn-icon btn-editar" title="Editar"><i class="bi bi-pencil"></i></button>
-                  <button class="btn btn-icon danger btn-eliminar" title="Eliminar"><i class="bi bi-trash"></i></button>
+                  <button class="btn btn-icon btn-editar" title="Editar" aria-label="Editar"><i class="bi bi-pencil"></i></button>
+                  <button class="btn btn-icon danger btn-eliminar" title="Eliminar" aria-label="Eliminar"><i class="bi bi-trash"></i></button>
                 </span>`}</td>
               </tr>`).join("") || `<tr><td colspan="4" class="empty-state">Sin consumos registrados</td></tr>`}
           </tbody>
@@ -184,7 +184,7 @@ function formConsumo(container, c) {
       <div class="col-12"><button class="btn btn-primary w-100" id="f-guardar">Guardar</button></div>
     </div>`);
 
-  body.querySelector("#f-guardar").onclick = async () => {
+  alGuardar(body, async () => {
     const payload = {
       monto: Number(body.querySelector("#f-monto").value),
       fecha: body.querySelector("#f-fecha").value,
@@ -198,7 +198,7 @@ function formConsumo(container, c) {
       await render(container);
       toast(resultado.aviso ?? "Consumo guardado.", resultado.aviso ? "warning" : "success");
     } catch (e) { toast(e.message, "danger"); }
-  };
+  });
 }
 
 async function eliminar(container, id) {

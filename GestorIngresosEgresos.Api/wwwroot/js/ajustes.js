@@ -1,6 +1,6 @@
 import { api } from "./api.js";
 import { esc, toast, confirmar } from "./ui.js";
-import { openModal, closeModal } from "./modal.js";
+import { openModal, closeModal, alGuardar } from "./modal.js";
 import { avatarHtml, refrescarUsuario } from "./sesion.js";
 
 let perfil = null;
@@ -35,7 +35,7 @@ function vista() {
               <i class="bi bi-upload me-1"></i>Cambiar foto
               <input type="file" id="in-avatar" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
             </label>
-            ${perfil.avatar ? `<button class="btn btn-quiet btn-sm" id="btn-quitar-avatar"><i class="bi bi-trash"></i></button>` : ""}
+            ${perfil.avatar ? `<button class="btn btn-quiet btn-sm" id="btn-quitar-avatar" aria-label="Quitar foto"><i class="bi bi-trash"></i></button>` : ""}
           </div>
           <div class="form-text">PNG, JPG, GIF o WEBP. Máximo 2 MB.</div>
         </div>
@@ -276,14 +276,14 @@ async function activar2fa(container) {
     <input type="text" class="form-control codigo-input mb-3" id="f-codigo" inputmode="numeric" maxlength="6" placeholder="000000">
     <button class="btn btn-primary w-100" id="f-guardar">Activar</button>`);
 
-  body.querySelector("#f-guardar").onclick = async () => {
+  alGuardar(body, async () => {
     try {
       await api.post("/perfil/2fa/confirmar", { codigo: body.querySelector("#f-codigo").value });
       closeModal();
       await render(container);
       toast("Verificación en dos pasos activada.");
     } catch (err) { toast(err.message, "danger"); }
-  };
+  });
 }
 
 function desactivar2fa(container) {
@@ -301,7 +301,7 @@ function desactivar2fa(container) {
     </div>
     <button class="btn btn-primary w-100" id="f-guardar">Desactivar</button>`);
 
-  body.querySelector("#f-guardar").onclick = async () => {
+  alGuardar(body, async () => {
     if (!confirmar("¿Seguro que quieres desactivar la verificación en dos pasos?")) return;
     try {
       await api.post("/perfil/2fa/desactivar", {
@@ -312,7 +312,7 @@ function desactivar2fa(container) {
       await render(container);
       toast("Verificación en dos pasos desactivada.", "warning");
     } catch (err) { toast(err.message, "danger"); }
-  };
+  });
 }
 
 function renombrarCategoria(container, cat) {
@@ -321,14 +321,14 @@ function renombrarCategoria(container, cat) {
     <input type="text" class="form-control mb-3" id="f-nombre" maxlength="50" value="${esc(cat.nombre)}">
     <button class="btn btn-primary w-100" id="f-guardar">Guardar</button>`);
 
-  body.querySelector("#f-guardar").onclick = async () => {
+  alGuardar(body, async () => {
     try {
       await api.put(`/categorias/${cat.id}`, { nombre: body.querySelector("#f-nombre").value });
       closeModal();
       await render(container);
       toast("Categoría renombrada.");
     } catch (err) { toast(err.message, "danger"); }
-  };
+  });
 }
 
 // Sin gastos se borra directo; con gastos hay que elegir a donde pasan, para no perderlos del reporte.
@@ -355,11 +355,11 @@ async function borrarCategoria(container, cat) {
       </select>
       <button class="btn btn-primary w-100" id="f-guardar">Mover y borrar</button>`);
 
-    body.querySelector("#f-guardar").onclick = async () => {
+    alGuardar(body, async () => {
       try {
         await borrar(Number(body.querySelector("#f-destino").value) || null);
         closeModal();
       } catch (err) { toast(err.message, "danger"); }
-    };
+    });
   } catch (err) { toast(err.message, "danger"); }
 }

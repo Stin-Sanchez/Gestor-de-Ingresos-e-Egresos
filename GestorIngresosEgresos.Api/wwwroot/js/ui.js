@@ -3,9 +3,12 @@ export function money(n) {
   return new Intl.NumberFormat("es-MX", { style: "currency", currency: "USD" }).format(n ?? 0);
 }
 
+// Fecha local, no UTC: toISOString() en Ecuador (UTC-5) despues de las 19:00 ya da mañana.
+// Las fechas de la API llegan sin zona ("2026-11-28T00:00:00") y JS las lee como locales.
 export function dateInputValue(d) {
   const date = d ? new Date(d) : new Date();
-  return date.toISOString().slice(0, 10);
+  const dos = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${dos(date.getMonth() + 1)}-${dos(date.getDate())}`;
 }
 
 export function fechaCorta(iso) {

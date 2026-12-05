@@ -1,6 +1,6 @@
 import { api } from "./api.js";
 import { money, dateInputValue, fechaCorta, esc, toast, confirmar } from "./ui.js";
-import { openModal, closeModal } from "./modal.js";
+import { openModal, closeModal, alGuardar } from "./modal.js";
 
 let deudas = [];
 let resumen = null;
@@ -104,10 +104,10 @@ function deudaCard(d) {
           <button class="btn btn-primary btn-sm flex-grow-1 btn-pagar" ${pagada ? "disabled" : ""}>
             <i class="bi bi-cash-coin me-1"></i>${dir.accion}
           </button>
-          <button class="btn btn-quiet btn-sm btn-ampliar" title="${d.tipo === "DEBO" ? "Me prestaron más" : "Presté más"}"><i class="bi bi-plus-circle"></i></button>
-          <button class="btn btn-quiet btn-sm btn-editar" title="Editar"><i class="bi bi-pencil"></i></button>
-          <button class="btn btn-quiet btn-sm btn-historial" title="Historial"><i class="bi bi-clock-history"></i></button>
-          <button class="btn btn-quiet btn-sm btn-eliminar" title="Eliminar"><i class="bi bi-trash"></i></button>
+          <button class="btn btn-quiet btn-sm btn-ampliar" title="${d.tipo === "DEBO" ? "Me prestaron más" : "Presté más"}" aria-label="${d.tipo === "DEBO" ? "Me prestaron más" : "Presté más"}"><i class="bi bi-plus-circle"></i></button>
+          <button class="btn btn-quiet btn-sm btn-editar" title="Editar" aria-label="Editar"><i class="bi bi-pencil"></i></button>
+          <button class="btn btn-quiet btn-sm btn-historial" title="Historial" aria-label="Historial"><i class="bi bi-clock-history"></i></button>
+          <button class="btn btn-quiet btn-sm btn-eliminar" title="Eliminar" aria-label="Eliminar"><i class="bi bi-trash"></i></button>
         </div>
       </div>
     </div>`;
@@ -170,7 +170,7 @@ function formDeuda(container, d) {
     };
   }
 
-  body.querySelector("#f-guardar").onclick = async () => {
+  alGuardar(body, async () => {
     const payload = {
       tipo,
       nombre: body.querySelector("#f-nombre").value,
@@ -187,7 +187,7 @@ function formDeuda(container, d) {
       await render(container);
       toast(edicion ? "Deuda actualizada." : "Deuda creada.");
     } catch (e) { toast(e.message, "danger"); }
-  };
+  });
 }
 
 function formPago(container, d) {
@@ -209,7 +209,7 @@ function formPago(container, d) {
       <div class="col-12"><button class="btn btn-primary w-100" id="f-guardar">${dir.accion}</button></div>
     </div>`);
 
-  body.querySelector("#f-guardar").onclick = async () => {
+  alGuardar(body, async () => {
     if (!periodoActual) { toast("No hay un periodo activo para registrarlo.", "danger"); return; }
     const payload = {
       periodoId: periodoActual.id,
@@ -223,7 +223,7 @@ function formPago(container, d) {
       await render(container);
       toast(d.tipo === "DEBO" ? "Abono registrado." : "Cobro registrado.");
     } catch (e) { toast(e.message, "danger"); }
-  };
+  });
 }
 
 // Prestar mas sobre la deuda que ya existe, en vez de abrir otra a la misma persona.
@@ -254,7 +254,7 @@ function formAmpliar(container, d, a) {
       <div class="col-12"><button class="btn btn-primary w-100" id="f-guardar">${edicion ? "Guardar" : "Ampliar deuda"}</button></div>
     </div>`);
 
-  body.querySelector("#f-guardar").onclick = async () => {
+  alGuardar(body, async () => {
     const payload = {
       monto: Number(body.querySelector("#f-monto").value),
       fecha: body.querySelector("#f-fecha").value,
@@ -267,7 +267,7 @@ function formAmpliar(container, d, a) {
       await refrescar(container, edicion ? d : null);
       toast(edicion ? "Ampliación corregida." : "Deuda ampliada.");
     } catch (e) { toast(e.message, "danger"); }
-  };
+  });
 }
 
 // Tras corregir desde el historial conviene volver a el, pero con la deuda recargada:
@@ -296,8 +296,8 @@ async function verHistorial(container, d) {
                 ${m.esAmpliacion ? "+" : ""}${money(m.monto)}
               </td>
               <td class="text-end">${m.esAmpliacion ? `<span class="row-actions">
-                <button class="btn btn-icon btn-editar-amp" title="Editar"><i class="bi bi-pencil"></i></button>
-                <button class="btn btn-icon danger btn-borrar-amp" title="Eliminar"><i class="bi bi-trash"></i></button>
+                <button class="btn btn-icon btn-editar-amp" title="Editar" aria-label="Editar"><i class="bi bi-pencil"></i></button>
+                <button class="btn btn-icon danger btn-borrar-amp" title="Eliminar" aria-label="Eliminar"><i class="bi bi-trash"></i></button>
               </span>` : ""}</td>
             </tr>`).join("") || `<tr><td colspan="4" class="empty-state">Sin movimientos todavía</td></tr>`}
         </tbody>

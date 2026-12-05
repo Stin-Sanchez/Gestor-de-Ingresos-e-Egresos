@@ -15,8 +15,9 @@ const views = {
 let vistaActual = null;
 
 async function boot() {
-  // Al cambiar de tema hay que repintar: Chart.js dibuja en canvas y no hereda CSS.
-  initTema(() => vistaActual && navigate(vistaActual));
+  // Todo se pinta con variables CSS, asi que cambiar de tema no necesita recargar la vista
+  // (y recargarla perdia la busqueda, el filtro y la pagina).
+  initTema();
   try {
     mostrarApp(await api.get("/auth/me"));
   } catch {
@@ -43,8 +44,11 @@ async function navigate(name) {
   vistaActual = name;
   location.hash = name;
 
-  for (const link of document.querySelectorAll("[data-view]"))
+  for (const link of document.querySelectorAll("[data-view]")) {
     link.classList.toggle("active", link.dataset.view === name);
+    if (link.dataset.view === name) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
   for (const section of document.querySelectorAll(".view"))
     section.classList.add("d-none");
 
