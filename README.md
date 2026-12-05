@@ -122,7 +122,9 @@ Qué hace:
 
 | Disparador | Qué manda |
 |---|---|
+| Le escribes `+500 sueldo` | Anota el ingreso (`sueldo`/`quincena` → SUELDO, `extra`/`bono` → EXTRA, lo demás OTRO) y te dice cuánto tienes sin repartir. |
 | Le escribes `50 tacos #caprichos` | Anota el consumo en el sobre y responde cuánto te queda. Si te pasas, la API lo bloquea y te lo dice. |
+| Le escribes `4 taxi` | Egreso directo. Si no te alcanza (o aún no registras ingresos) no lo anota: te dice cuánto te queda y te propone el `+monto` para registrar lo que te entró. |
 | Le escribes `saldo` | Cuánto entró, cuánto gastaste de verdad, cuánto queda en sobres y sin repartir, y en qué categorías se fue. |
 | Le escribes `sobres` | Cómo vas en cada sobre. |
 | `saldo noviembre`, `sobres octubre` | Lo mismo para un periodo anterior. |

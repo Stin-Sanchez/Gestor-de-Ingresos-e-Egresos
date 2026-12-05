@@ -5,7 +5,7 @@ const fn = new AsyncFn('$getWorkflowStaticData','$now','DateTime','$','$input', 
 
 // API falsa: un periodo de 30 dias, hoy dia 10
 const now = DateTime.fromISO('2026-12-10T09:00:00');
-let sobres, consumos, nextId, enviados, egresos;
+let sobres, consumos, nextId, enviados, egresos, ingresosMes, api409;
 function reset() {
   sobres = [
     { gastoId: 1, titulo: 'Caprichos', categoriaNombre: 'Entretenimiento', limite: 200, gastado: 120 },
@@ -13,7 +13,7 @@ function reset() {
     { gastoId: 3, titulo: 'Comida', categoriaNombre: 'Alimentacion', limite: 600, gastado: 100 },
   ];
   consumos = { 1: [{ id: 5, monto: 120, descripcion: 'juego' }], 2: [], 3: [{ id: 4, monto: 100, descripcion: 'mercado' }] };
-  nextId = 6; enviados = [];
+  nextId = 6; enviados = []; ingresosMes = [{ monto: 1000 }]; api409 = null;
   egresos = [{ esSobre: false, esAbono: false, monto: 50, categoriaId: 2, categoriaNombre: 'Transporte', descripcion: 'bus' }];
 }
 const categorias = [[1, 'Alimentacion'], [2, 'Transporte'], [3, 'Recargas'], [4, 'Hogar'], [5, 'Servicios basicos'], [6, 'Salud']]
@@ -28,7 +28,12 @@ const helpers = { async httpRequest(o) {
   if (p === '/periodos/9/sobres') return ok(sobres.map(res));
   if (p === '/categorias') return ok(categorias);
   if (p === '/periodos/7/gastos') return ok([{ esSobre: false, esAbono: false, monto: 4, categoriaId: 2, descripcion: 'Taxi' }]);
+  const gastosMes = () => [...sobres.map(s => ({ esSobre: true, monto: s.limite, categoriaNombre: s.categoriaNombre })), ...egresos];
+  if (p === '/periodos/9/resumen') return ok({
+    totalIngresos: ingresosMes.reduce((t, i) => t + i.monto, 0), totalGastos: gastosMes().reduce((t, g) => t + g.monto, 0) });
+  if (p === '/periodos/9/ingresos' && o.method === 'POST') { ingresosMes.push(o.body); return ok({}); }
   if (p === '/periodos/9/gastos' && o.method === 'POST') {
+    if (api409) return { statusCode: 409, body: { error: api409 } };
     egresos.push({ ...o.body, esAbono: false, categoriaNombre: categorias.find(c => c.id === o.body.categoriaId).nombre });
     return ok({});
   }
@@ -36,9 +41,8 @@ const helpers = { async httpRequest(o) {
     { id: 9, nombre: 'Diciembre 2026', fechaInicio: '2026-12-01T00:00:00', saldoInicial: 0, estado: 'ABIERTO' },
     { id: 7, nombre: 'Noviembre 2025', fechaInicio: '2025-11-01T00:00:00', saldoInicial: 0, estado: 'CERRADO' },
     { id: 8, nombre: 'Noviembre 2026', fechaInicio: '2026-11-01T00:00:00', saldoInicial: 100, estado: 'CERRADO' }]);
-  if (p === '/periodos/9/ingresos') return ok([{ monto: 1000 }]);
-  if (p === '/periodos/9/gastos') return ok([...sobres.map(s => ({ esSobre: true, monto: s.limite, categoriaNombre: s.categoriaNombre })),
-    ...egresos]);
+  if (p === '/periodos/9/ingresos') return ok(ingresosMes);
+  if (p === '/periodos/9/gastos') return ok(gastosMes());
   if (p === '/periodos/8/ingresos') return ok([{ monto: 900 }]);
   if (p === '/periodos/8/gastos') return ok([{ esSobre: false, monto: 300, categoriaNombre: 'Ropa' }]);
   if (p === '/periodos/8/sobres') return ok([]);
@@ -76,7 +80,7 @@ assert.equal(await run('Cada 5 min'), '1 avisos'); assert.match(enviados[0], /Ga
 // sin tag, por palabra; con coma decimal
 assert.equal(await run('WhatsApp entrante', msg('45,00 agua')), 'registrado');
 // se pasa del sobre: bloqueado
-assert.equal(await run('WhatsApp entrante', msg('500 #caprichos')), 'bloqueado'); assert.match(enviados[0], /^🚫/);
+assert.equal(await run('WhatsApp entrante', msg('500 #caprichos')), 'bloqueado'); assert.match(enviados[0], /^🙈 Uy, no pude anotarlo: Este consumo supera/);
 // sin sobre reconocible
 assert.equal(await run('WhatsApp entrante', msg('10 cosas raras')), 'sin destino'); assert.match(enviados[0], /#caprichos/);
 // otro numero / mensaje propio / @lid con numero alterno
@@ -114,4 +118,32 @@ assert.equal(egresos.at(-1).esSobre, false); assert.equal(egresos.at(-1).categor
 // tag ambiguo: pregunta solo entre las que empiezan igual
 assert.equal(await run('WhatsApp entrante', msg('5 algo #s')), 'sin destino');
 assert(enviados[0].includes('#servicios') && enviados[0].includes('#salud') && !enviados[0].includes('#hogar'), enviados[0]);
+// el egreso dice cuanto queda: 1000 - (845 + 50) - 10 = 95
+reset();
+assert.equal(await run('WhatsApp entrante', msg('10 #hogar')), 'registrado');
+assert(enviados[0].includes('Te quedan $95.00 sin repartir'), enviados[0]);
+// sin ingresos: no se registra y explica que hacer
+reset(); ingresosMes = [];
+const antes = egresos.length;
+assert.equal(await run('WhatsApp entrante', msg('4 taxi')), 'bloqueado');
+assert(enviados[0].includes('no te ha entrado nada') && enviados[0].includes('*+500 sueldo*') && enviados[0].includes('*4 taxi*'), enviados[0]);
+assert.equal(egresos.length, antes, 'no debe llegar a la API');
+// se pasa de lo disponible (105): dice cuanto queda
+reset();
+assert.equal(await run('WhatsApp entrante', msg('200 #hogar')), 'bloqueado');
+assert(enviados[0].includes('Te quedan *$105.00*') && enviados[0].includes('te faltan $95.00') && enviados[0].includes('*+95 extra*'), enviados[0]);
+// exactamente lo disponible si se permite
+assert.equal(await run('WhatsApp entrante', msg('105 #hogar')), 'registrado');
+// la API rechaza con 409 (p. ej. otro egreso entro antes): se avisa, no se cae el workflow
+reset(); api409 = 'Este egreso es de $10.00 y solo tienes $5.00 disponibles.';
+assert.equal(await run('WhatsApp entrante', msg('10 #hogar')), 'bloqueado');
+assert(enviados[0].includes(api409), enviados[0]);
+// ingreso por WhatsApp; despues el egreso que antes no alcanzaba ya entra
+reset(); ingresosMes = [];
+assert.equal(await run('WhatsApp entrante', msg('+500 sueldo')), 'registrado');
+assert.equal(ingresosMes.at(-1).tipo, 'SUELDO'); assert.equal(ingresosMes.at(-1).monto, 500);
+assert(enviados[0].includes('te entraron *$500.00* (sueldo)'), enviados[0]);
+assert.equal(await run('WhatsApp entrante', msg('+80,50 bono')), 'registrado'); assert.equal(ingresosMes.at(-1).tipo, 'EXTRA');
+assert.equal(ingresosMes.at(-1).monto, 80.5);
+assert.equal(await run('WhatsApp entrante', msg('hola')), 'ayuda'); assert(enviados[0].includes('*+500 sueldo*'), enviados[0]);
 console.log('OK harness');

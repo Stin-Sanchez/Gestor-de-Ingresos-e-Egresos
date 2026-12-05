@@ -207,7 +207,10 @@ function tablaHtml() {
         <thead><tr><th style="width:5rem">Fecha</th><th>Descripción</th><th class="text-end">Monto</th><th style="width:4.5rem"></th></tr></thead>
         <tbody id="tabla-movimientos">
           ${movs.items.map(filaHtml).join("")
-            || `<tr><td colspan="4" class="empty-state">${busqueda || filtroCat ? "Ningún movimiento coincide" : "Sin movimientos este mes"}</td></tr>`}
+            || `<tr><td colspan="4" class="empty-state">${busqueda || filtroCat ? "Ningún movimiento coincide"
+              : resumen.totalIngresos > 0 ? "Sin movimientos este mes"
+              : `<i class="bi bi-piggy-bank d-block fs-4 mb-2" aria-hidden="true"></i>Empieza registrando lo que te entró este mes.
+                 <div class="mt-2"><button class="btn btn-primary btn-sm" id="btn-primer-ingreso" ${cerrado() ? "disabled" : ""}><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Registrar ingreso</button></div>`}</td></tr>`}
         </tbody>
       </table>
     </div>
@@ -244,8 +247,8 @@ function filaHtml(m) {
 }
 
 function bindNav(container) {
-  document.getElementById("btn-prev-mes").onclick = () => cambiarMes(container, -1);
-  document.getElementById("btn-next-mes").onclick = () => cambiarMes(container, 1);
+  container.querySelector("#btn-prev-mes").onclick = () => cambiarMes(container, -1);
+  container.querySelector("#btn-next-mes").onclick = () => cambiarMes(container, 1);
 }
 
 // Solo repinta la tabla: el panel y la busqueda no deben perderse al pasar de pagina.
@@ -277,6 +280,7 @@ function bindCategorias(container) {
 }
 
 function bindTabla(container) {
+  container.querySelector("#btn-primer-ingreso")?.addEventListener("click", () => formIngreso(container));
   alPaginar(container.querySelector("#zona-tabla"), (_, dir) => { pagina += dir; repintarTabla(container); });
 
   for (const tr of container.querySelectorAll("#tabla-movimientos tr[data-id]")) {
@@ -289,12 +293,12 @@ function bindTabla(container) {
 
 function bind(container) {
   bindNav(container);
-  document.getElementById("btn-nuevo-ingreso").onclick = () => formIngreso(container);
-  document.getElementById("btn-nuevo-gasto").onclick = () => formGasto(container);
-  document.getElementById("btn-fab-gasto")?.addEventListener("click", () => formGasto(container));
+  container.querySelector("#btn-nuevo-ingreso").onclick = () => formIngreso(container);
+  container.querySelector("#btn-nuevo-gasto").onclick = () => formGasto(container);
+  container.querySelector("#btn-fab-gasto")?.addEventListener("click", () => formGasto(container));
 
   // Cada tecla no es una consulta: se espera a que el usuario pare de escribir.
-  document.getElementById("buscar").oninput = (e) => {
+  container.querySelector("#buscar").oninput = (e) => {
     busqueda = e.target.value;
     clearTimeout(tBusqueda);
     tBusqueda = setTimeout(() => { pagina = 1; repintarTabla(container); }, 250);
@@ -338,11 +342,38 @@ function formIngreso(container, ing) {
   });
 }
 
+// Sin dinero disponible no tiene sentido abrir el formulario de egreso para que el servidor
+// lo rechace al final: se explica que pasa y se ofrece el paso que falta.
+function sinFondos(container) {
+  const body = openModal("Primero registra un ingreso", `
+    <div class="text-center py-2">
+      <div class="auth-logo mb-3"><i class="bi bi-piggy-bank" aria-hidden="true"></i></div>
+      <p class="mb-1">Todavía no tienes dinero disponible en <strong>${esc(periodo.nombre)}</strong>.</p>
+      <p class="text-muted-app" style="font-size:.875rem">
+        Registra lo que te entró este mes (tu sueldo, una quincena, un extra…) y después
+        podrás anotar en qué lo gastas. Así tu saldo nunca queda en negativo.
+      </p>
+    </div>
+    <button class="btn btn-primary w-100" id="f-ir-ingreso"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Registrar ingreso</button>
+    <button class="btn btn-quiet w-100 mt-2" data-bs-dismiss="modal">Ahora no</button>`);
+  body.querySelector("#f-ir-ingreso").onclick = () => formIngreso(container);
+}
+
 function formGasto(container, g) {
+  const saldo = totales().saldo;
+  // Al editar, el monto actual del egreso ya esta descontado del saldo: vuelve a estar disponible.
+  const disponible = saldo + (g?.monto ?? 0);
+  if (!g && saldo <= 0) { sinFondos(container); return; }
+
   const body = openModal(g ? "Editar egreso" : "Nuevo egreso", `
+    <div class="d-flex justify-content-between align-items-baseline mb-3 px-3 py-2 rounded" style="background:color-mix(in srgb, var(--app-pos) 8%, transparent);font-size:.875rem">
+      <span class="text-muted-app">Disponible</span>
+      <strong class="numeric text-pos">${money(disponible)}</strong>
+    </div>
     <div class="row g-3">
       <div class="col-7"><label class="form-label" for="f-monto">Monto</label>
-        <input type="number" step="0.01" min="0" inputmode="decimal" class="form-control" id="f-monto" value="${g?.monto ?? ""}" autofocus></div>
+        <input type="number" step="0.01" min="0" max="${disponible}" inputmode="decimal" class="form-control" id="f-monto" value="${g?.monto ?? ""}" autofocus aria-describedby="f-monto-ayuda">
+        <div class="form-text" id="f-monto-ayuda" aria-live="polite"></div></div>
       <div class="col-5"><label class="form-label" for="f-fecha">Fecha</label>
         <input type="date" class="form-control" id="f-fecha" value="${dateInputValue(g?.fecha)}"></div>
       <div class="col-12"><label class="form-label" for="f-cat">Categoría</label>
@@ -363,7 +394,24 @@ function formGasto(container, g) {
       <div class="col-12"><button class="btn btn-primary w-100" id="f-guardar">Guardar</button></div>
     </div>`);
 
+  // Aviso en vivo mientras escribe, en vez de enterarse al guardar.
+  const inMonto = body.querySelector("#f-monto");
+  const ayuda = body.querySelector("#f-monto-ayuda");
+  const excede = () => Number(inMonto.value) > disponible + 1e-9;
+  const revisar = () => {
+    const quedaria = disponible - Number(inMonto.value || 0);
+    inMonto.classList.toggle("is-invalid", excede());
+    ayuda.className = excede() ? "form-text text-neg" : "form-text";
+    ayuda.innerHTML = !inMonto.value ? ""
+      : excede() ? `Te faltan <strong class="numeric">${money(-quedaria)}</strong>. Baja el monto o <a href="#" id="f-link-ingreso">registra otro ingreso</a>.`
+      : `Te quedarán <span class="numeric">${money(quedaria)}</span> este mes.`;
+    ayuda.querySelector("#f-link-ingreso")?.addEventListener("click", (e) => { e.preventDefault(); formIngreso(container); });
+  };
+  inMonto.addEventListener("input", revisar);
+  revisar();
+
   alGuardar(body, async () => {
+    if (excede()) { inMonto.focus(); return; }
     const catVal = body.querySelector("#f-cat").value;
     const payload = {
       monto: Number(body.querySelector("#f-monto").value),

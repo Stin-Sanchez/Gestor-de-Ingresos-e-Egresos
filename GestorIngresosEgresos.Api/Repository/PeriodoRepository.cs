@@ -107,6 +107,21 @@ public class PeriodoRepository(Db db)
         return new ResumenPeriodoDto(ingresos, gastos, porCategoria) { PorDia = porDia };
     }
 
+    // Saldo actual del periodo: lo que hay para gastar.
+    public decimal Disponible(int usuarioId, int periodoId)
+    {
+        const string sql = @"SELECT p.saldo_inicial
+                               + COALESCE((SELECT SUM(i.monto) FROM ingresos i WHERE i.periodo_id = p.id), 0)
+                               - COALESCE((SELECT SUM(g.monto) FROM gastos g WHERE g.periodo_id = p.id), 0)
+                             FROM periodos p WHERE p.id = @pid AND p.usuario_id = @uid";
+        using var conn = db.Open();
+        using var cmd = new MySqlCommand(sql, conn);
+        cmd.Parameters.AddWithValue("@pid", periodoId);
+        cmd.Parameters.AddWithValue("@uid", usuarioId);
+        return cmd.ExecuteScalar() is { } v and not DBNull ? Convert.ToDecimal(v)
+            : throw new KeyNotFoundException("Periodo no encontrado.");
+    }
+
     // Ingresos y egresos de los ultimos N periodos, del mas viejo al mas nuevo (eje X del grafico).
     public List<TendenciaDto> Tendencia(int usuarioId, int cantidad)
     {
