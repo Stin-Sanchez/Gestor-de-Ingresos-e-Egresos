@@ -58,6 +58,7 @@ builder.Services.AddScoped<IngresoService>();
 builder.Services.AddScoped<GastoService>();
 builder.Services.AddScoped<PresupuestoService>();
 builder.Services.AddScoped<DeudaService>();
+builder.Services.AddScoped<CategoriaService>();
 
 var app = builder.Build();
 
@@ -365,7 +366,28 @@ consumos.MapDelete("/{id:int}", (int id, HttpContext ctx, PresupuestoService svc
 });
 
 // ── Categorias ──────────────────────────────────────────────────────────
-api.MapGet("/categorias", (GastoService svc) => svc.ObtenerCategorias()).RequireAuthorization();
+var categorias = api.MapGroup("/categorias").RequireAuthorization();
+
+categorias.MapGet("/", (HttpContext ctx, CategoriaService svc) => svc.ObtenerTodas(UsuarioId(ctx)));
+
+categorias.MapPost("/", (CategoriaRequest req, HttpContext ctx, CategoriaService svc) =>
+    Results.Ok(svc.Crear(UsuarioId(ctx), req.Nombre)));
+
+categorias.MapPut("/{id:int}", (int id, CategoriaRequest req, HttpContext ctx, CategoriaService svc) =>
+{
+    svc.Renombrar(UsuarioId(ctx), id, req.Nombre);
+    return Results.NoContent();
+});
+
+// Cuantos gastos tiene, para que la web sepa si debe preguntar a donde moverlos.
+categorias.MapGet("/{id:int}/uso", (int id, HttpContext ctx, CategoriaService svc) =>
+    Results.Ok(new { gastos = svc.ContarGastos(UsuarioId(ctx), id) }));
+
+categorias.MapDelete("/{id:int}", (int id, int? moverA, HttpContext ctx, CategoriaService svc) =>
+{
+    svc.Eliminar(UsuarioId(ctx), id, moverA);
+    return Results.NoContent();
+});
 
 // ── Deudas ──────────────────────────────────────────────────────────────
 var deudas = api.MapGroup("/deudas").RequireAuthorization();

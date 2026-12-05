@@ -16,7 +16,8 @@ let pagina = 1;
 const cerrado = () => periodo?.estado === "CERRADO";
 
 export async function render(container) {
-  if (!categorias.length) categorias = await api.get("/categorias");
+  // Siempre fresco: se pueden crear o renombrar desde Ajustes sin recargar la pagina.
+  categorias = await api.get("/categorias");
   await cargarPeriodo(container);
 }
 

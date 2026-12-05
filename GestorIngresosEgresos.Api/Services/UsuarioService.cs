@@ -4,7 +4,7 @@ using GestorIngresosEgresos.Api.Repository;
 
 namespace GestorIngresosEgresos.Api.Services;
 
-public partial class UsuarioService(UsuarioRepository repo, TotpService totp, AvatarService avatares)
+public partial class UsuarioService(UsuarioRepository repo, TotpService totp, AvatarService avatares, CategoriaService categorias)
 {
     [GeneratedRegex(@"^[a-zA-Z0-9._-]{3,50}$")] private static partial Regex UsernameValido();
     [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$")] private static partial Regex EmailValido();
@@ -46,12 +46,14 @@ public partial class UsuarioService(UsuarioRepository repo, TotpService totp, Av
         if (email is not null && repo.ExisteEmail(email))
             throw new InvalidOperationException("Ese correo ya esta registrado.");
 
-        return repo.Crear(new Usuario
+        var usuario = repo.Crear(new Usuario
         {
             Username = username,
             PasswordHash = PasswordHelper.HashBCrypt(password),
             Email = email
         });
+        categorias.SembrarPorDefecto(usuario.Id);
+        return usuario;
     }
 
     public Usuario Obtener(int usuarioId) =>

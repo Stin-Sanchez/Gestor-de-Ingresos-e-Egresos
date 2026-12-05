@@ -6,12 +6,14 @@ import { avatarHtml, refrescarUsuario } from "./sesion.js";
 let perfil = null;
 let config = null;
 let periodos = [];
+let categorias = [];
 
 export async function render(container) {
-  [perfil, config, periodos] = await Promise.all([
+  [perfil, config, periodos, categorias] = await Promise.all([
     api.get("/perfil"),
     api.get("/periodos/config"),
     api.get("/periodos"),
+    api.get("/categorias"),
   ]);
   container.innerHTML = vista();
   bind(container);
@@ -90,6 +92,29 @@ function vista() {
           <thead><tr><th>Periodo</th><th>Rango</th><th>Estado</th><th style="width:6rem"></th></tr></thead>
           <tbody>
             ${periodos.map(filaPeriodo).join("") || `<tr><td colspan="4" class="empty-state">Sin periodos todavía</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="surface p-3 p-md-4 mb-3">
+      <div class="label mb-3">Categorías</div>
+      <form id="form-categoria" class="d-flex gap-2 mb-3" style="max-width:26rem">
+        <label class="visually-hidden" for="in-categoria">Nueva categoría</label>
+        <input type="text" class="form-control" id="in-categoria" maxlength="50" placeholder="Nueva categoría" required>
+        <button class="btn btn-primary btn-sm text-nowrap" type="submit"><i class="bi bi-plus-lg me-1"></i>Agregar</button>
+      </form>
+      <div class="table-responsive" style="max-width:34rem">
+        <table class="table table-hover tabla-compacta">
+          <tbody>
+            ${categorias.map(c => `
+              <tr data-cid="${c.id}">
+                <td>${esc(c.nombre)}</td>
+                <td class="text-end text-nowrap" style="width:6rem">
+                  <button class="btn btn-quiet btn-sm btn-renombrar" aria-label="Renombrar ${esc(c.nombre)}"><i class="bi bi-pencil"></i></button>
+                  <button class="btn btn-quiet btn-sm btn-borrar" aria-label="Borrar ${esc(c.nombre)}"><i class="bi bi-trash"></i></button>
+                </td>
+              </tr>`).join("") || `<tr><td class="empty-state">Sin categorías</td></tr>`}
           </tbody>
         </table>
       </div>
@@ -211,6 +236,21 @@ function bind(container) {
     } catch (err) { toast(err.message, "danger"); }
   };
 
+  container.querySelector("#form-categoria").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post("/categorias", { nombre: container.querySelector("#in-categoria").value });
+      await render(container);
+      toast("Categoría agregada.");
+    } catch (err) { toast(err.message, "danger"); }
+  };
+
+  for (const tr of container.querySelectorAll("tr[data-cid]")) {
+    const cat = categorias.find(c => c.id === Number(tr.dataset.cid));
+    tr.querySelector(".btn-renombrar").onclick = () => renombrarCategoria(container, cat);
+    tr.querySelector(".btn-borrar").onclick = () => borrarCategoria(container, cat);
+  }
+
   container.querySelector("#btn-2fa-on")?.addEventListener("click", () => activar2fa(container));
   container.querySelector("#btn-2fa-off")?.addEventListener("click", () => desactivar2fa(container));
 }
@@ -273,4 +313,53 @@ function desactivar2fa(container) {
       toast("Verificación en dos pasos desactivada.", "warning");
     } catch (err) { toast(err.message, "danger"); }
   };
+}
+
+function renombrarCategoria(container, cat) {
+  const body = openModal("Renombrar categoría", `
+    <label class="form-label" for="f-nombre">Nombre</label>
+    <input type="text" class="form-control mb-3" id="f-nombre" maxlength="50" value="${esc(cat.nombre)}">
+    <button class="btn btn-primary w-100" id="f-guardar">Guardar</button>`);
+
+  body.querySelector("#f-guardar").onclick = async () => {
+    try {
+      await api.put(`/categorias/${cat.id}`, { nombre: body.querySelector("#f-nombre").value });
+      closeModal();
+      await render(container);
+      toast("Categoría renombrada.");
+    } catch (err) { toast(err.message, "danger"); }
+  };
+}
+
+// Sin gastos se borra directo; con gastos hay que elegir a donde pasan, para no perderlos del reporte.
+async function borrarCategoria(container, cat) {
+  const borrar = async (moverA) => {
+    await api.del(`/categorias/${cat.id}${moverA ? `?moverA=${moverA}` : ""}`);
+    await render(container);
+    toast("Categoría borrada.");
+  };
+
+  try {
+    const { gastos } = await api.get(`/categorias/${cat.id}/uso`);
+    if (!gastos) {
+      if (confirmar(`¿Borrar la categoría "${cat.nombre}"?`)) await borrar(null);
+      return;
+    }
+
+    const body = openModal(`Borrar "${esc(cat.nombre)}"`, `
+      <p style="font-size:.875rem">Tiene <strong>${gastos}</strong> ${gastos === 1 ? "egreso" : "egresos"}. ¿A qué categoría los paso?</p>
+      <label class="form-label" for="f-destino">Mover a</label>
+      <select class="form-select mb-3" id="f-destino">
+        <option value="">Sin categoría</option>
+        ${categorias.filter(c => c.id !== cat.id).map(c => `<option value="${c.id}">${esc(c.nombre)}</option>`).join("")}
+      </select>
+      <button class="btn btn-primary w-100" id="f-guardar">Mover y borrar</button>`);
+
+    body.querySelector("#f-guardar").onclick = async () => {
+      try {
+        await borrar(Number(body.querySelector("#f-destino").value) || null);
+        closeModal();
+      } catch (err) { toast(err.message, "danger"); }
+    };
+  } catch (err) { toast(err.message, "danger"); }
 }

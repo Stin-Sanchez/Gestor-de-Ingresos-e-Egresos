@@ -10,7 +10,7 @@ public record ResumenDeudas(decimal Debo, decimal MeDeben, int ActivasDebo, int 
     public decimal Neto => MeDeben - Debo;
 }
 
-public class DeudaService(DeudaRepository repo, PeriodoService periodos)
+public class DeudaService(DeudaRepository repo, PeriodoService periodos, CategoriaService categorias)
 {
     public List<Deuda> ObtenerTodas(int usuarioId) => repo.ObtenerTodas(usuarioId);
 
@@ -130,6 +130,7 @@ public class DeudaService(DeudaRepository repo, PeriodoService periodos)
         var d = repo.ObtenerPorId(usuarioId, deudaId)
             ?? throw new KeyNotFoundException("Deuda no encontrada.");
         periodos.ExigirAbierto(usuarioId, periodoId);
+        categorias.ExigirPropia(usuarioId, categoriaId);
 
         if (d.Estado == EstadoDeuda.PAGADA)
             throw new InvalidOperationException(d.Tipo == TipoDeuda.DEBO

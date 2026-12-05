@@ -14,6 +14,7 @@ public record PerfilRequest(string? Email);
 public record PasswordRequest(string Actual, string Nueva);
 public record AbonoRequest(int PeriodoId, int? CategoriaId, decimal Monto, string? Descripcion);
 public record ConfigPeriodosRequest(int DiaCorte, int DiasGracia);
+public record CategoriaRequest(string? Nombre);
 public record AmpliacionRequest(decimal Monto, DateTime Fecha, string? Descripcion);
 
 public record IngresoRequest(decimal Monto, DateTime Fecha, string? Descripcion, TipoIngreso Tipo)
