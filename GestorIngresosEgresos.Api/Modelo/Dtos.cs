@@ -102,6 +102,20 @@ public record GastoDto(
         new(g.Id, g.PeriodoId, g.CategoriaId, g.CategoriaNombre, g.Monto, g.Fecha, g.Descripcion, g.EsSobre, g.EsAbono);
 }
 
+// Fila de la tabla de Movimientos: un ingreso o un egreso (Clase), ya unidos por la base.
+public record MovimientoDto(
+    string Clase, int Id, int PeriodoId, decimal Monto, DateTime Fecha, string Descripcion,
+    int? CategoriaId, string CategoriaNombre, TipoIngreso? Tipo, bool EsCobro, bool EsAbono, bool EsSobre);
+
+// Nombre null = egresos sin categoria.
+public record GastoCategoriaDto(int? CategoriaId, string? Nombre, decimal Monto);
+public record GastoDiaDto(DateTime Fecha, decimal Monto);
+public record ResumenPeriodoDto(decimal TotalIngresos, decimal TotalGastos, List<GastoCategoriaDto> PorCategoria)
+{
+    public List<GastoDiaDto> PorDia { get; init; } = [];
+}
+public record TendenciaDto(int PeriodoId, string Nombre, decimal Ingresos, decimal Gastos);
+
 public record ConsumoDto(int Id, int GastoId, decimal Monto, DateTime Fecha, string Descripcion)
 {
     public static ConsumoDto De(Consumo c) => new(c.Id, c.GastoId, c.Monto, c.Fecha, c.Descripcion);

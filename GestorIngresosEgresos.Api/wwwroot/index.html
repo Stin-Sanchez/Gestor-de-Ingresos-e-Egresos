@@ -131,6 +131,7 @@
         <button class="btn btn-icon" type="button" id="btn-colapsar" aria-label="Contraer menú" aria-expanded="true"><i class="bi bi-layout-sidebar"></i></button>
       </div>
       <ul class="nav flex-column mb-auto gap-1">
+        <li class="nav-item"><a href="#dashboard" class="nav-link" data-view="dashboard" title="Dashboard"><i class="bi bi-bar-chart-line"></i> <span class="nav-text">Dashboard</span></a></li>
         <li class="nav-item"><a href="#periodo" class="nav-link" data-view="periodo" title="Movimientos"><i class="bi bi-arrow-down-up"></i> <span class="nav-text">Movimientos</span></a></li>
         <li class="nav-item"><a href="#presupuestos" class="nav-link" data-view="presupuestos" title="Presupuestos"><i class="bi bi-wallet2"></i> <span class="nav-text">Presupuestos</span></a></li>
         <li class="nav-item"><a href="#deudas" class="nav-link" data-view="deudas" title="Deudas"><i class="bi bi-credit-card"></i> <span class="nav-text">Deudas</span></a></li>
@@ -175,6 +176,7 @@
 
       <div class="p-3 p-md-4">
         <div id="toast-container" class="toast-container position-fixed top-0 end-0 p-3"></div>
+        <section id="view-dashboard" class="view d-none"></section>
         <section id="view-periodo" class="view d-none"></section>
         <section id="view-presupuestos" class="view d-none"></section>
         <section id="view-deudas" class="view d-none"></section>
@@ -183,6 +185,7 @@
     </main>
 
     <nav class="tabbar d-md-none" aria-label="Secciones">
+      <a href="#dashboard" class="nav-link" data-view="dashboard"><i class="bi bi-bar-chart-line" aria-hidden="true"></i>Resumen</a>
       <a href="#periodo" class="nav-link" data-view="periodo"><i class="bi bi-arrow-down-up" aria-hidden="true"></i>Movimientos</a>
       <a href="#presupuestos" class="nav-link" data-view="presupuestos"><i class="bi bi-wallet2" aria-hidden="true"></i>Sobres</a>
       <a href="#deudas" class="nav-link" data-view="deudas"><i class="bi bi-credit-card" aria-hidden="true"></i>Deudas</a>

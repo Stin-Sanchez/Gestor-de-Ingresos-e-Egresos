@@ -14,6 +14,7 @@ public class DeudaService(DeudaRepository repo, PeriodoService periodos, Categor
 {
     public List<Deuda> ObtenerTodas(int usuarioId) => repo.ObtenerTodas(usuarioId);
 
+    public Pagina<Deuda> ObtenerPagina(int usuarioId, TipoDeuda? tipo, PedidoPagina pedido) => repo.ObtenerPagina(usuarioId, tipo, pedido);
     public List<Deuda> ObtenerActivas(int usuarioId) =>
         repo.ObtenerTodas(usuarioId).Where(d => d.Estado == EstadoDeuda.ACTIVA).ToList();
 
@@ -105,6 +106,13 @@ public class DeudaService(DeudaRepository repo, PeriodoService periodos, Categor
         var d = repo.ObtenerPorId(usuarioId, deudaId)
             ?? throw new KeyNotFoundException("Deuda no encontrada.");
         return repo.ObtenerMovimientos(usuarioId, d.Tipo, deudaId);
+    }
+
+    public Pagina<Deuda.Movimiento> ObtenerMovimientosPagina(int usuarioId, int deudaId, PedidoPagina pedido)
+    {
+        var d = repo.ObtenerPorId(usuarioId, deudaId)
+            ?? throw new KeyNotFoundException("Deuda no encontrada.");
+        return repo.ObtenerMovimientosPagina(usuarioId, d.Tipo, deudaId, pedido);
     }
 
     // Prestar mas a la misma persona amplia la deuda en vez de crear otra. No toca ningun

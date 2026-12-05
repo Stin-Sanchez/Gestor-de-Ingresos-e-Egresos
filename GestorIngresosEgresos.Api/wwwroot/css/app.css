@@ -10,6 +10,12 @@
   --app-pos: #0d9c6e;
   --app-neg: #dc3a4b;
   --app-sidebar: #ffffff;
+  /* Graficos: paleta categorica validada (CVD y contraste) contra --app-surface. */
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894;
+  --series-4: #f2a600; --series-5: #ee7fac; --series-6: #008a17;
+  --series-2-soft: rgb(244 114 48 / .12);
+  --chart-grid: #ececef;
+  --chart-axis: #c2c2c2;
 }
 
 [data-bs-theme="dark"] {
@@ -22,6 +28,12 @@
   --app-pos: #2fbd8b;
   --app-neg: #f4707f;
   --app-sidebar: #12151b;
+  /* Mismos tonos, escalonados para la superficie oscura (no un simple invertido). */
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+  --series-4: #d28e05; --series-5: #e24d8b; --series-6: #0aac23;
+  --series-2-soft: rgb(231 102 36 / .16);
+  --chart-grid: #262a33;
+  --chart-axis: #474747;
 }
 
 body {
@@ -410,13 +422,13 @@ button:disabled { cursor: not-allowed; }
 }
 
 /* ── Navegacion movil: barra de pestañas inferior ─────────────────────── */
-/* Cuatro secciones caben a la vista, al alcance del pulgar; el menu hamburguesa las escondia. */
+/* Cinco secciones caben a la vista, al alcance del pulgar; el menu hamburguesa las escondia. */
 .tabbar {
   position: fixed;
   inset: auto 0 0 0;
   z-index: 1030;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   background: var(--app-sidebar);
   border-top: 1px solid var(--app-border);
   padding-bottom: env(safe-area-inset-bottom);
@@ -478,3 +490,9 @@ button:disabled { cursor: not-allowed; }
 .cat-fila .progress { height: .375rem; margin-top: .375rem; }
 .cat-barra { background-color: var(--app-accent); }
 .cat-barra-sin { background-color: #d9a406; }
+
+/* ── Dashboard ────────────────────────────────────────────────────────── */
+.chart-box { position: relative; width: 100%; }
+.chart-leyenda { display: grid; gap: .375rem; font-size: .8125rem; }
+.chart-leyenda li { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.chart-swatch { width: .625rem; height: .625rem; border-radius: 2px; flex-shrink: 0; }

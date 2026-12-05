@@ -47,3 +47,24 @@ export function confirmar(mensaje) {
 }
 
 export const ESTADO_LABEL = { OK: "En curso", ALERTA: "Mitad", CRITICO: "Por agotarse", EXCEDIDO: "Agotado" };
+
+// Pie de paginacion para una respuesta paginada del servidor: { items, total, numero, tamano, paginas }.
+// "clave" distingue varias tablas paginadas en la misma vista.
+export function paginacionHtml(p, clave) {
+  if (!p || p.total <= p.tamano) return "";
+  const desde = (p.numero - 1) * p.tamano;
+  return `
+    <div class="d-flex justify-content-between align-items-center gap-2 p-3 flex-wrap" style="border-top:1px solid var(--app-border)">
+      <span class="text-muted-app numeric" style="font-size:.8125rem">${desde + 1}–${desde + p.items.length} de ${p.total}</span>
+      <div class="d-flex align-items-center gap-1">
+        <button class="btn btn-icon" data-pag="${clave}" data-dir="-1" ${p.numero <= 1 ? "disabled" : ""} title="Anterior" aria-label="Página anterior"><i class="bi bi-chevron-left"></i></button>
+        <span class="numeric px-2" style="font-size:.8125rem">${p.numero} / ${p.paginas}</span>
+        <button class="btn btn-icon" data-pag="${clave}" data-dir="1" ${p.numero >= p.paginas ? "disabled" : ""} title="Siguiente" aria-label="Página siguiente"><i class="bi bi-chevron-right"></i></button>
+      </div>
+    </div>`;
+}
+
+export function alPaginar(root, fn) {
+  for (const b of root.querySelectorAll("[data-pag]"))
+    b.onclick = () => fn(b.dataset.pag, Number(b.dataset.dir));
+}

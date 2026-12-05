@@ -15,6 +15,7 @@ public class CategoriaService(CategoriaRepository repo)
 
     public List<CategoriaGasto> ObtenerTodas(int usuarioId) => repo.ObtenerTodas(usuarioId);
 
+    public Pagina<CategoriaGasto> ObtenerPagina(int usuarioId, PedidoPagina pedido) => repo.ObtenerPagina(usuarioId, pedido);
     public void SembrarPorDefecto(int usuarioId) => repo.Sembrar(usuarioId, PorDefecto);
 
     // Todo lo que guarda un categoria_id que vino del cliente pasa por aqui: sin esto se

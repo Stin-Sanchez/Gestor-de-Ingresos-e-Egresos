@@ -10,6 +10,8 @@ public record ConsumoGuardado(ConsumoDto Consumo, string? Aviso);
 public class PresupuestoService(PresupuestoRepository repo, GastoRepository gastoRepo, PeriodoService periodos)
 {
     public List<PresupuestoResumen> ObtenerSobres(int usuarioId, int periodoId) => repo.ObtenerSobresPorPeriodo(usuarioId, periodoId);
+    public Pagina<PresupuestoResumen> ObtenerSobresPagina(int usuarioId, int periodoId, PedidoPagina pedido) => repo.ObtenerSobresPagina(usuarioId, periodoId, pedido);
+    public Pagina<Consumo> ObtenerConsumosPagina(int usuarioId, int gastoId, PedidoPagina pedido) => repo.ObtenerConsumosPagina(usuarioId, gastoId, pedido);
     public PresupuestoResumen? ObtenerResumen(int usuarioId, int gastoId) => repo.ObtenerResumenPorGasto(usuarioId, gastoId);
     public List<Consumo> ObtenerConsumos(int usuarioId, int gastoId) => repo.ObtenerConsumos(usuarioId, gastoId);
 

@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { esc, toast, confirmar } from "./ui.js";
+import { esc, toast, confirmar, paginacionHtml, alPaginar } from "./ui.js";
 import { openModal, closeModal, alGuardar } from "./modal.js";
 import { avatarHtml, refrescarUsuario } from "./sesion.js";
 
@@ -15,15 +15,23 @@ const SECCIONES = {
 let seccion = "perfil";
 let perfil = null;
 let config = null;
-let periodos = [];
-let categorias = [];
+let periodos = null; // pagina del servidor
+let categorias = null; // pagina del servidor
+
+// Paginacion de servidor: cada pagina se pide a la API con ?pagina=N&tam=10.
+const TAM = 10;
+const pagina = { categorias: 1, periodos: 1 };
 
 export async function render(container, sub = seccion) {
   seccion = SECCIONES[sub] ? sub : "perfil";
   if (seccion === "perfil" || seccion === "seguridad") perfil = await api.get("/perfil");
-  if (seccion === "periodos") [config, periodos] = await Promise.all([api.get("/periodos/config"), api.get("/periodos")]);
-  if (seccion === "categorias") categorias = await api.get("/categorias");
+  if (seccion === "periodos") [config, periodos] = await Promise.all([
+    api.get("/periodos/config"), api.get(`/periodos?pagina=${pagina.periodos}&tam=${TAM}`)]);
+  if (seccion === "categorias") categorias = await api.get(`/categorias?pagina=${pagina.categorias}&tam=${TAM}`);
+  pintar(container);
+}
 
+function pintar(container) {
   const s = SECCIONES[seccion];
   container.innerHTML = `
     <h1 class="h5 fw-semibold mb-3">Ajustes</h1>
@@ -130,15 +138,16 @@ const VISTAS = {
         <table class="table table-hover tabla-compacta">
           <thead><tr><th>Periodo</th><th>Rango</th><th>Estado</th><th style="width:6rem"></th></tr></thead>
           <tbody>
-            ${periodos.map(filaPeriodo).join("") || `<tr><td colspan="4" class="empty-state">Sin periodos todavía</td></tr>`}
+            ${periodos.items.map(filaPeriodo).join("") || `<tr><td colspan="4" class="empty-state">Sin periodos todavía</td></tr>`}
           </tbody>
         </table>
       </div>
+      ${paginacionHtml(periodos, "periodos")}
     </div>`,
 
   categorias: () => `
-    <div class="surface p-3 p-md-4">
-      <form id="form-categoria" class="d-flex gap-2 mb-3">
+    <div class="surface">
+      <form id="form-categoria" class="d-flex gap-2 p-3 p-md-4 pb-md-3">
         <label class="visually-hidden" for="in-categoria">Nueva categoría</label>
         <input type="text" class="form-control" id="in-categoria" maxlength="50" placeholder="Nueva categoría" required>
         <button class="btn btn-primary btn-sm text-nowrap" type="submit"><i class="bi bi-plus-lg me-1"></i>Agregar</button>
@@ -146,7 +155,7 @@ const VISTAS = {
       <div class="table-responsive">
         <table class="table table-hover tabla-compacta">
           <tbody>
-            ${categorias.map(c => `
+            ${categorias.items.map(c => `
               <tr data-cid="${c.id}">
                 <td>${esc(c.nombre)}</td>
                 <td class="text-end text-nowrap" style="width:6rem">
@@ -157,6 +166,7 @@ const VISTAS = {
           </tbody>
         </table>
       </div>
+      ${paginacionHtml(categorias, "categorias")}
     </div>`,
 };
 
@@ -182,6 +192,8 @@ function filaPeriodo(p) {
 }
 
 function bind(container) {
+  alPaginar(container, (clave, dir) => { pagina[clave] += dir; render(container); });
+
   container.querySelector("#form-periodos")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
@@ -265,7 +277,7 @@ function bind(container) {
   });
 
   for (const tr of container.querySelectorAll("tr[data-cid]")) {
-    const cat = categorias.find(c => c.id === Number(tr.dataset.cid));
+    const cat = categorias.items.find(c => c.id === Number(tr.dataset.cid));
     tr.querySelector(".btn-renombrar").onclick = () => renombrarCategoria(container, cat);
     tr.querySelector(".btn-borrar").onclick = () => borrarCategoria(container, cat);
   }
@@ -360,6 +372,7 @@ async function borrarCategoria(container, cat) {
 
   try {
     const { gastos } = await api.get(`/categorias/${cat.id}/uso`);
+    const todas = gastos ? await api.get("/categorias") : [];
     if (!gastos) {
       if (confirmar(`¿Borrar la categoría "${cat.nombre}"?`)) await borrar(null);
       return;
@@ -370,7 +383,7 @@ async function borrarCategoria(container, cat) {
       <label class="form-label" for="f-destino">Mover a</label>
       <select class="form-select mb-3" id="f-destino">
         <option value="">Sin categoría</option>
-        ${categorias.filter(c => c.id !== cat.id).map(c => `<option value="${c.id}">${esc(c.nombre)}</option>`).join("")}
+        ${todas.filter(c => c.id !== cat.id).map(c => `<option value="${c.id}">${esc(c.nombre)}</option>`).join("")}
       </select>
       <button class="btn btn-primary w-100" id="f-guardar">Mover y borrar</button>`);
 

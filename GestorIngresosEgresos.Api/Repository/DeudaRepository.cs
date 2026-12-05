@@ -18,6 +18,15 @@ public class DeudaRepository(Db db)
         return lista;
     }
 
+    public Pagina<Deuda> ObtenerPagina(int usuarioId, TipoDeuda? tipo, PedidoPagina pedido) =>
+        db.Paginar(@"SELECT * FROM deudas WHERE usuario_id = @uid AND (@tipo IS NULL OR tipo = @tipo)
+                     ORDER BY estado ASC, fecha_inicio DESC, id DESC",
+            ps =>
+            {
+                ps.AddWithValue("@uid", usuarioId);
+                ps.AddWithValue("@tipo", (object?)tipo?.ToString() ?? DBNull.Value);
+            }, Mapear, pedido);
+
     public Deuda? ObtenerPorId(int usuarioId, int id)
     {
         const string sql = "SELECT * FROM deudas WHERE id = @id AND usuario_id = @uid";
@@ -296,31 +305,42 @@ public class DeudaRepository(Db db)
     // ampliaciones, que viven en su propia tabla porque no mueven ningun periodo.
     public List<Deuda.Movimiento> ObtenerMovimientos(int usuarioId, TipoDeuda tipo, int deudaId)
     {
-        string tabla = tipo == TipoDeuda.DEBO ? "gastos" : "ingresos";
-        string sql = $@"SELECT m.id, m.fecha, m.monto, m.descripcion, 0 AS es_ampliacion
-                        FROM {tabla} m
-                        JOIN periodos p ON p.id = m.periodo_id
-                        WHERE m.deuda_id = @did AND p.usuario_id = @uid
-                        UNION ALL
-                        SELECT a.id, a.fecha, a.monto, a.descripcion, 1 AS es_ampliacion
-                        FROM deuda_ampliaciones a
-                        JOIN deudas d ON d.id = a.deuda_id
-                        WHERE a.deuda_id = @did AND d.usuario_id = @uid
-                        ORDER BY fecha DESC, id DESC";
-
         var lista = new List<Deuda.Movimiento>();
         using var conn = db.Open();
-        using var cmd = new MySqlCommand(sql, conn);
+        using var cmd = new MySqlCommand(SqlMovimientos(tipo), conn);
         cmd.Parameters.AddWithValue("@did", deudaId);
         cmd.Parameters.AddWithValue("@uid", usuarioId);
         using var r = cmd.ExecuteReader();
-        while (r.Read())
-            lista.Add(new Deuda.Movimiento(
-                r.GetInt32("id"), r.GetDateTime("fecha"), r.GetDecimal("monto"), r.GetString("descripcion"),
-                // El literal del UNION no llega tipado como bool desde MySQL.
-                EsAmpliacion: Convert.ToInt32(r["es_ampliacion"]) == 1));
+        while (r.Read()) lista.Add(MapearMovimiento(r));
         return lista;
     }
+
+    public Pagina<Deuda.Movimiento> ObtenerMovimientosPagina(int usuarioId, TipoDeuda tipo, int deudaId, PedidoPagina pedido) =>
+        db.Paginar(SqlMovimientos(tipo), ps =>
+        {
+            ps.AddWithValue("@did", deudaId);
+            ps.AddWithValue("@uid", usuarioId);
+        }, MapearMovimiento, pedido);
+
+    private static string SqlMovimientos(TipoDeuda tipo)
+    {
+        string tabla = tipo == TipoDeuda.DEBO ? "gastos" : "ingresos";
+        return $@"SELECT m.id, m.fecha, m.monto, m.descripcion, 0 AS es_ampliacion
+                  FROM {tabla} m
+                  JOIN periodos p ON p.id = m.periodo_id
+                  WHERE m.deuda_id = @did AND p.usuario_id = @uid
+                  UNION ALL
+                  SELECT a.id, a.fecha, a.monto, a.descripcion, 1 AS es_ampliacion
+                  FROM deuda_ampliaciones a
+                  JOIN deudas d ON d.id = a.deuda_id
+                  WHERE a.deuda_id = @did AND d.usuario_id = @uid
+                  ORDER BY fecha DESC, id DESC";
+    }
+
+    private static Deuda.Movimiento MapearMovimiento(MySqlDataReader r) => new(
+        r.GetInt32("id"), r.GetDateTime("fecha"), r.GetDecimal("monto"), r.GetString("descripcion"),
+        // El literal del UNION no llega tipado como bool desde MySQL.
+        EsAmpliacion: Convert.ToInt32(r["es_ampliacion"]) == 1);
 
     private static Deuda Mapear(MySqlDataReader r)
     {

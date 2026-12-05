@@ -1,17 +1,20 @@
 import { api } from "./api.js";
-import { money, dateInputValue, fechaCorta, esc, toast, confirmar } from "./ui.js";
+import { money, dateInputValue, fechaCorta, esc, toast, confirmar, paginacionHtml, alPaginar } from "./ui.js";
 import { openModal, closeModal, alGuardar } from "./modal.js";
 
-const POR_PAGINA = 12;
+// La tabla se pagina, filtra y busca en el servidor (/periodos/{id}/movimientos);
+// las tarjetas y el panel de categorias salen de /periodos/{id}/resumen.
+const TAM = 12;
 
 let cursor = new Date(); // mes que se esta mostrando
 let periodo = null;
-let ingresos = [];
-let gastos = [];
+let resumen = null;
+let movs = null;        // pagina actual de movimientos
 let categorias = [];
-let filtroCat = null; // categoria elegida en el panel; filtra la tabla
+let filtroCat = null;   // { id, nombre } elegido en el panel; id 0 = sin categoria
 let busqueda = "";
 let pagina = 1;
+let tBusqueda = null;
 
 const cerrado = () => periodo?.estado === "CERRADO";
 
@@ -41,16 +44,27 @@ async function cargarPeriodo(container) {
     return;
   }
 
-  [ingresos, gastos] = await Promise.all([
-    api.get(`/periodos/${periodo.id}/ingresos`),
-    api.get(`/periodos/${periodo.id}/gastos`),
-  ]);
-
   busqueda = "";
   filtroCat = null;
   pagina = 1;
+  [resumen, movs] = await Promise.all([api.get(`/periodos/${periodo.id}/resumen`), pedirMovimientos()]);
   container.innerHTML = vista();
   bind(container);
+}
+
+function pedirMovimientos() {
+  const qs = new URLSearchParams({ pagina, tam: TAM });
+  if (busqueda.trim()) qs.set("q", busqueda.trim());
+  if (filtroCat) qs.set("categoria", filtroCat.id);
+  return api.get(`/periodos/${periodo.id}/movimientos?${qs}`);
+}
+
+// Tras guardar o borrar: mismos filtros y pagina, datos frescos.
+async function refrescar(container) {
+  [resumen, movs] = await Promise.all([api.get(`/periodos/${periodo.id}/resumen`), pedirMovimientos()]);
+  container.innerHTML = vista();
+  bind(container);
+  container.querySelector("#buscar").value = busqueda;
 }
 
 function cambiarMes(container, delta) {
@@ -64,27 +78,12 @@ function nombreMes() {
 }
 
 function totales() {
-  const totalIngresos = ingresos.reduce((s, i) => s + i.monto, 0);
-  const totalGastos = gastos.reduce((s, g) => s + g.monto, 0);
+  const { totalIngresos, totalGastos } = resumen;
   const saldo = (periodo.saldoInicial ?? 0) + totalIngresos - totalGastos;
   return { totalIngresos, totalGastos, saldo };
 }
 
-// Ingresos y gastos se muestran juntos, ordenados por fecha, como una sola cuenta.
-function movimientos() {
-  const todos = [
-    ...ingresos.map(i => ({ ...i, __tipo: "ingreso" })),
-    ...gastos.map(g => ({ ...g, __tipo: "gasto" })),
-  ].sort((a, b) => new Date(b.fecha) - new Date(a.fecha) || b.id - a.id);
-
-  const q = busqueda.toLowerCase();
-  return todos.filter(m =>
-    (filtroCat === null || (m.__tipo === "gasto" && nombreCategoria(m) === filtroCat)) &&
-    (!q || (m.descripcion || "").toLowerCase().includes(q) || (m.categoriaNombre || "").toLowerCase().includes(q)));
-}
-
 const SIN_CATEGORIA = "Sin categoría";
-const nombreCategoria = (g) => g.categoriaNombre || SIN_CATEGORIA;
 
 function cabecera(titulo) {
   return `
@@ -176,65 +175,47 @@ function ritmoHtml(entro, usado) {
     </div>`;
 }
 
-// Barras ordenadas en vez de dona: con 8+ categorias la dona no se lee, y esto es texto
-// (accesible) con el monto y el porcentaje a la vista. Tocar una filtra la tabla.
+// Barras ordenadas: texto accesible con monto y porcentaje a la vista. Tocar una filtra
+// la tabla. Los graficos (dona, tendencia, gasto diario) viven en el Dashboard.
 function categoriasHtml(total) {
-  if (!gastos.length) return `<div class="empty-state py-4">Sin gastos</div>`;
-  const porCategoria = new Map();
-  for (const g of gastos) porCategoria.set(nombreCategoria(g), (porCategoria.get(nombreCategoria(g)) ?? 0) + g.monto);
-  const orden = [...porCategoria.entries()].sort((a, b) => b[1] - a[1]);
-  const mayor = orden[0][1];
+  const filas = resumen.porCategoria;
+  if (!filas.length) return `<div class="empty-state py-4">Sin gastos</div>`;
+  const mayor = filas[0].monto;
 
-  return orden.map(([cat, monto]) => {
-    const sin = cat === SIN_CATEGORIA;
+  return filas.map(({ categoriaId, nombre, monto }) => {
+    const id = categoriaId ?? 0;
+    const sin = id === 0;
+    const etiqueta = nombre ?? SIN_CATEGORIA;
+    const activa = filtroCat?.id === id;
     return `
-      <button type="button" class="cat-fila ${filtroCat === cat ? "activa" : ""}" data-cat="${esc(cat)}" aria-pressed="${filtroCat === cat}">
+      <button type="button" class="cat-fila ${activa ? "activa" : ""}" data-cat="${id}" data-nombre="${esc(etiqueta)}" aria-pressed="${activa}">
         <span class="d-flex justify-content-between gap-2" style="font-size:.875rem">
-          <span class="text-truncate">${sin ? `<i class="bi bi-question-circle me-1" style="color:#d9a406" aria-hidden="true"></i>` : ""}${esc(cat)}</span>
+          <span class="text-truncate">${sin ? `<i class="bi bi-question-circle me-1" style="color:#d9a406" aria-hidden="true"></i>` : ""}${esc(etiqueta)}</span>
           <span class="numeric text-nowrap">${money(monto)} <span class="text-muted-app">${Math.round(monto / total * 100)}%</span></span>
         </span>
         <span class="progress d-flex" aria-hidden="true"><span class="progress-bar ${sin ? "cat-barra-sin" : "cat-barra"}" style="width:${monto / mayor * 100}%"></span></span>
       </button>`;
-  }).join("") + (porCategoria.has(SIN_CATEGORIA)
+  }).join("") + (filas.some(f => f.categoriaId === null)
     ? `<div class="text-muted-app mt-2 px-2" style="font-size:.75rem">Ponle categoría a lo que está en "${SIN_CATEGORIA}" para saber en qué se te va.</div>`
     : "");
 }
 
 function tablaHtml() {
-  const filas = movimientos();
-  const paginas = Math.max(1, Math.ceil(filas.length / POR_PAGINA));
-  if (pagina > paginas) pagina = paginas;
-
-  const desde = (pagina - 1) * POR_PAGINA;
-  const pagina_actual = filas.slice(desde, desde + POR_PAGINA);
-
   return `
     <div class="table-responsive">
       <table class="table table-hover tabla-compacta">
         <thead><tr><th style="width:5rem">Fecha</th><th>Descripción</th><th class="text-end">Monto</th><th style="width:4.5rem"></th></tr></thead>
         <tbody id="tabla-movimientos">
-          ${pagina_actual.map(filaHtml).join("")
-            || `<tr><td colspan="4" class="empty-state">${busqueda ? "Ningún movimiento coincide" : "Sin movimientos este mes"}</td></tr>`}
+          ${movs.items.map(filaHtml).join("")
+            || `<tr><td colspan="4" class="empty-state">${busqueda || filtroCat ? "Ningún movimiento coincide" : "Sin movimientos este mes"}</td></tr>`}
         </tbody>
       </table>
     </div>
-    ${filas.length > POR_PAGINA ? paginacionHtml(filas.length, paginas, desde, pagina_actual.length) : ""}`;
-}
-
-function paginacionHtml(total, paginas, desde, enPagina) {
-  return `
-    <div class="d-flex justify-content-between align-items-center gap-2 p-3 flex-wrap" style="border-top:1px solid var(--app-border)">
-      <span class="text-muted-app numeric" style="font-size:.8125rem">${desde + 1}–${desde + enPagina} de ${total}</span>
-      <div class="d-flex align-items-center gap-1">
-        <button class="btn btn-icon" id="btn-pag-prev" ${pagina === 1 ? "disabled" : ""} title="Anterior" aria-label="Página anterior"><i class="bi bi-chevron-left"></i></button>
-        <span class="numeric px-2" style="font-size:.8125rem">${pagina} / ${paginas}</span>
-        <button class="btn btn-icon" id="btn-pag-next" ${pagina === paginas ? "disabled" : ""} title="Siguiente" aria-label="Página siguiente"><i class="bi bi-chevron-right"></i></button>
-      </div>
-    </div>`;
+    ${paginacionHtml(movs, "movimientos")}`;
 }
 
 function filaHtml(m) {
-  const esIngreso = m.__tipo === "ingreso";
+  const esIngreso = m.clase === "ingreso";
   const ligadoADeuda = esIngreso ? m.esCobro : m.esAbono;
 
   const etiqueta = ligadoADeuda ? `<span class="chip chip-neutral">${esIngreso ? "Cobro" : "Abono"}</span>`
@@ -243,7 +224,7 @@ function filaHtml(m) {
     : m.categoriaNombre ? `<span class="text-muted-app" style="font-size:.75rem">${esc(m.categoriaNombre)}</span>` : "";
 
   return `
-    <tr data-id="${m.id}" data-tipo="${m.__tipo}">
+    <tr data-id="${m.id}" data-clase="${m.clase}">
       <td class="text-muted-app numeric" style="font-size:.8125rem">${fechaCorta(m.fecha)}</td>
       <td>
         <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -268,12 +249,13 @@ function bindNav(container) {
 }
 
 // Solo repinta la tabla: el panel y la busqueda no deben perderse al pasar de pagina.
-function repintarTabla(container) {
+async function repintarTabla(container) {
+  movs = await pedirMovimientos();
   container.querySelector("#filtro-activo").innerHTML = filtroCat === null ? "" : `
     <div class="d-flex align-items-center gap-2 px-3 pt-3" style="font-size:.8125rem">
       <span class="text-muted-app">Mostrando egresos de</span>
-      <button type="button" class="chip chip-neutral bg-transparent" id="btn-quitar-filtro" aria-label="Quitar filtro ${esc(filtroCat)}">
-        ${esc(filtroCat)} <i class="bi bi-x" aria-hidden="true"></i>
+      <button type="button" class="chip chip-neutral bg-transparent" id="btn-quitar-filtro" aria-label="Quitar filtro ${esc(filtroCat.nombre)}">
+        ${esc(filtroCat.nombre)} <i class="bi bi-x" aria-hidden="true"></i>
       </button>
     </div>`;
   container.querySelector("#btn-quitar-filtro")?.addEventListener("click", () => filtrar(container, null));
@@ -282,7 +264,7 @@ function repintarTabla(container) {
 }
 
 function filtrar(container, cat) {
-  filtroCat = filtroCat === cat ? null : cat;
+  filtroCat = cat === null || filtroCat?.id === cat.id ? null : cat;
   pagina = 1;
   container.querySelector("#zona-categorias").innerHTML = categoriasHtml(totales().totalGastos);
   bindCategorias(container);
@@ -291,23 +273,17 @@ function filtrar(container, cat) {
 
 function bindCategorias(container) {
   for (const b of container.querySelectorAll(".cat-fila"))
-    b.onclick = () => filtrar(container, b.dataset.cat);
+    b.onclick = () => filtrar(container, { id: Number(b.dataset.cat), nombre: b.dataset.nombre });
 }
 
 function bindTabla(container) {
-  container.querySelector("#btn-pag-prev")?.addEventListener("click", () => {
-    if (pagina > 1) { pagina--; repintarTabla(container); }
-  });
-  container.querySelector("#btn-pag-next")?.addEventListener("click", () => {
-    pagina++; repintarTabla(container);
-  });
+  alPaginar(container.querySelector("#zona-tabla"), (_, dir) => { pagina += dir; repintarTabla(container); });
 
   for (const tr of container.querySelectorAll("#tabla-movimientos tr[data-id]")) {
-    const id = Number(tr.dataset.id);
-    const tipo = tr.dataset.tipo;
+    const m = movs.items.find(x => x.id === Number(tr.dataset.id) && x.clase === tr.dataset.clase);
     tr.querySelector(".btn-editar")?.addEventListener("click", () =>
-      tipo === "ingreso" ? formIngreso(container, ingresos.find(i => i.id === id)) : formGasto(container, gastos.find(g => g.id === id)));
-    tr.querySelector(".btn-eliminar")?.addEventListener("click", () => eliminar(container, tipo, id));
+      m.clase === "ingreso" ? formIngreso(container, m) : formGasto(container, m));
+    tr.querySelector(".btn-eliminar")?.addEventListener("click", () => eliminar(container, m.clase, m.id));
   }
 }
 
@@ -317,10 +293,11 @@ function bind(container) {
   document.getElementById("btn-nuevo-gasto").onclick = () => formGasto(container);
   document.getElementById("btn-fab-gasto")?.addEventListener("click", () => formGasto(container));
 
+  // Cada tecla no es una consulta: se espera a que el usuario pare de escribir.
   document.getElementById("buscar").oninput = (e) => {
     busqueda = e.target.value;
-    pagina = 1;
-    repintarTabla(container);
+    clearTimeout(tBusqueda);
+    tBusqueda = setTimeout(() => { pagina = 1; repintarTabla(container); }, 250);
   };
 
   bindTabla(container);
@@ -355,7 +332,7 @@ function formIngreso(container, ing) {
       if (ing) await api.put(`/ingresos/${ing.id}`, payload);
       else await api.post(`/periodos/${periodo.id}/ingresos`, payload);
       closeModal();
-      await cargarPeriodo(container);
+      await refrescar(container);
       toast("Ingreso guardado.");
     } catch (e) { toast(e.message, "danger"); }
   });
@@ -399,7 +376,7 @@ function formGasto(container, g) {
       if (g) await api.put(`/gastos/${g.id}`, payload);
       else await api.post(`/periodos/${periodo.id}/gastos`, payload);
       closeModal();
-      await cargarPeriodo(container);
+      await refrescar(container);
       toast("Egreso guardado.");
     } catch (e) { toast(e.message, "danger"); }
   });
@@ -409,7 +386,7 @@ async function eliminar(container, tipo, id) {
   if (!confirmar("¿Eliminar este movimiento?")) return;
   try {
     await api.del(tipo === "ingreso" ? `/ingresos/${id}` : `/gastos/${id}`);
-    await cargarPeriodo(container);
+    await refrescar(container);
     toast("Movimiento eliminado.");
   } catch (e) { toast(e.message, "danger"); }
 }

@@ -31,6 +31,36 @@ public class PresupuestoRepository(Db db)
         return lista;
     }
 
+    public Pagina<PresupuestoResumen> ObtenerSobresPagina(int usuarioId, int periodoId, PedidoPagina pedido) =>
+        db.Paginar(SelectResumen + @"
+                     WHERE g.periodo_id = @pid AND p.usuario_id = @uid AND g.es_sobre = 1 AND g.deuda_id IS NULL
+                     ORDER BY g.fecha DESC, g.id DESC",
+            ps =>
+            {
+                ps.AddWithValue("@pid", periodoId);
+                ps.AddWithValue("@uid", usuarioId);
+            }, MapearResumen, pedido);
+
+    public Pagina<Consumo> ObtenerConsumosPagina(int usuarioId, int gastoId, PedidoPagina pedido) =>
+        db.Paginar(@"SELECT co.* FROM consumos co
+                     JOIN gastos g ON g.id = co.gasto_id
+                     JOIN periodos p ON p.id = g.periodo_id
+                     WHERE co.gasto_id = @gid AND p.usuario_id = @uid
+                     ORDER BY co.fecha DESC, co.id DESC",
+            ps =>
+            {
+                ps.AddWithValue("@gid", gastoId);
+                ps.AddWithValue("@uid", usuarioId);
+            },
+            r => new Consumo
+            {
+                Id = r.GetInt32("id"),
+                GastoId = r.GetInt32("gasto_id"),
+                Monto = r.GetDecimal("monto"),
+                Fecha = r.GetDateTime("fecha"),
+                Descripcion = r.GetString("descripcion")
+            }, pedido);
+
     public PresupuestoResumen? ObtenerResumenPorGasto(int usuarioId, int gastoId)
     {
         string sql = SelectResumen + " WHERE g.id = @gid AND p.usuario_id = @uid LIMIT 1";

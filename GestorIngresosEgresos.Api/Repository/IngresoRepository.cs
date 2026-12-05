@@ -24,6 +24,17 @@ public class IngresoRepository(Db db)
         return lista;
     }
 
+    public Pagina<Ingreso> ObtenerPagina(int usuarioId, int periodoId, PedidoPagina pedido) =>
+        db.Paginar(@"SELECT i.* FROM ingresos i
+                     JOIN periodos p ON p.id = i.periodo_id
+                     WHERE i.periodo_id = @pid AND p.usuario_id = @uid
+                     ORDER BY i.fecha DESC, i.id DESC",
+            ps =>
+            {
+                ps.AddWithValue("@pid", periodoId);
+                ps.AddWithValue("@uid", usuarioId);
+            }, Mapear, pedido);
+
     public Ingreso? ObtenerPorId(int usuarioId, int id)
     {
         const string sql = @"SELECT i.* FROM ingresos i

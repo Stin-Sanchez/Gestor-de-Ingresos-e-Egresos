@@ -7,6 +7,8 @@ public class IngresoService(IngresoRepository repo, PeriodoService periodos, Deu
 {
     public List<Ingreso> ObtenerPorPeriodo(int usuarioId, int periodoId) => repo.ObtenerPorPeriodo(usuarioId, periodoId);
 
+    public Pagina<Ingreso> ObtenerPagina(int usuarioId, int periodoId, PedidoPagina pedido) => repo.ObtenerPagina(usuarioId, periodoId, pedido);
+
     public Ingreso Guardar(int usuarioId, Ingreso ing)
     {
         periodos.ExigirAbierto(usuarioId, ing.PeriodoId);
