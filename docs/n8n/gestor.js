@@ -11,7 +11,7 @@ const EVO_KEY = 'PEGA_AQUI_EVOLUTION_API_KEY';    // EVOLUTION_API_KEY del .env
 const INSTANCIA = 'gestor';                       // nombre de la instancia creada en el manager
 const MI_NUMERO = '51999999999';                  // tu numero, con codigo de pais, sin +
 const GROQ_API_KEY = 'PEGA_AQUI_GROQ_API_KEY';    // opcional: API key de Groq (gsk_...); si falta, usa reglas
-const GROQ_MODEL = 'llama-3.3-70b-versatile';
+const GROQ_MODEL = 'openai/gpt-oss-20b';
 const MARGEN_RITMO = 15;        // puntos de % por encima del avance del mes antes de regañar
 const CATEGORIA_SERVICIOS = 'Servicios basicos';
 const DIA_AVISO_SERVICIOS = 5;  // desde este dia del periodo avisa servicios aun en 0
@@ -329,11 +329,13 @@ async function clasificarConGroq(texto, sobres, categorias, ejemplos) {
       url: 'https://api.groq.com/openai/v1/chat/completions',
       json: true,
       timeout: 8000,
+      returnFullResponse: true,
       ignoreHttpStatusErrors: true,
       headers: { Authorization: `Bearer ${GROQ_API_KEY}`, 'Content-Type': 'application/json' },
       body: {
         model: GROQ_MODEL,
         temperature: 0,
+        ...(GROQ_MODEL.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low' } : {}),
         response_format: { type: 'json_object' },
         messages: [{ role: 'system', content: prompt }, { role: 'user', content: texto }],
       },
@@ -359,18 +361,21 @@ async function mensajeEntrante(body) {
   const texto = (d.message?.conversation || d.message?.extendedTextMessage?.text || '').trim();
   if (!texto) return 'ignorado';
 
-  const norm = normal(texto).replace(/[?¿!.]/g, '');
+  const norm = normal(texto).replace(/[?¿!.]/g, '').trim();
 
-  // Consultas rapidas: "saldo", "sobres", con un periodo opcional detras ("saldo noviembre").
+  // Consultas rapidas: "saldo", "sobres", "cuanto me queda", con mes opcional ("saldo noviembre").
   const consulta = norm.match(/^(saldo|resumen|como voy|sobres)\s*(.*)$/);
-  if (consulta) {
-    const periodo = await periodoPedido(consulta[2]);
+  const consultaNatural = !consulta && norm.match(/^(?:cuanto|como|que)\s+(?:plata\s+|dinero\s+)?(?:me\s+)?(?:queda|tengo|llevo|gaste|disponible|saldo|hay)(?:\s+(?:este\s+mes|hoy|actual))?(?:\s+(?:en|de)\s+(.+))?$/);
+  if (consulta || consultaNatural) {
+    const mesPedido = (consulta ? consulta[2] : consultaNatural[1]) ?? '';
+    const periodo = await periodoPedido(mesPedido.trim());
     if (!periodo) {
-      await enviar(`No encuentro el periodo "${consulta[2]}". Prueba con el mes, ej: *saldo noviembre*.`);
+      await enviar(`No encuentro el periodo "${mesPedido.trim()}". Prueba con el mes, ej: *saldo noviembre*.`);
       return 'sin periodo';
     }
-    await enviar(consulta[1] === 'sobres' ? await textoSobres(periodo) : await textoSaldo(periodo));
-    return consulta[1] === 'sobres' ? 'sobres' : 'saldo';
+    const esSobres = consulta?.[1] === 'sobres';
+    await enviar(esSobres ? await textoSobres(periodo) : await textoSaldo(periodo));
+    return esSobres ? 'sobres' : 'saldo';
   }
 
   // "+500 sueldo", "+$80,50 extra": registrar lo que entro, sin salir del chat.
