@@ -3,8 +3,8 @@ services:
     image: mysql:8.4
     restart: unless-stopped
     environment:
-      MYSQL_DATABASE: GestorIngresosDB
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?falta MYSQL_DATABASE en .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?falta MYSQL_ROOT_PASSWORD en .env}
     volumes:
       - mysql-data:/var/lib/mysql
       - ./docker/init-db/00-usuarios.sql:/docker-entrypoint-initdb.d/00-usuarios.sql:ro
@@ -23,7 +23,7 @@ services:
     mem_limit: 1g
     cpus: 1.0
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-root}"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD:?falta MYSQL_ROOT_PASSWORD en .env}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -38,8 +38,8 @@ services:
     mem_limit: 512m
     cpus: 1.0
     environment:
-      ConnectionStrings__Default: "Server=mysql;Port=3306;Database=GestorIngresosDB;Uid=root;Pwd=${MYSQL_ROOT_PASSWORD:-root};"
-      Avatares__Directorio: /app/data/avatares
+      ConnectionStrings__Default: "Server=mysql;Port=3306;Database=${MYSQL_DATABASE:?falta MYSQL_DATABASE en .env};Uid=root;Pwd=${MYSQL_ROOT_PASSWORD:?falta MYSQL_ROOT_PASSWORD en .env};"
+      Avatares__Directorio: ${AVATARES_DIR:-/app/data/avatares}
       # El GC de .NET mira el limite del contenedor, no la RAM del host: sin esto
       # dimensiona sus heaps para 7.6G y tarda mucho mas en devolver memoria.
       DOTNET_GCHeapHardLimitPercent: "75"
@@ -52,51 +52,50 @@ services:
     networks:
       default:
       n8n:
-        # Alias propio: "api" a secas chocaria con las otras apps colgadas de la misma red.
-        aliases: [gestor-api]
+        aliases:
+          - ${API_ALIAS:?falta API_ALIAS en .env}
     ports:
-      # El HTTPS publico lo pone "tailscale serve" desde el host, apuntando aqui.
-      - "127.0.0.1:8081:8080"
+      - "${API_BIND:?falta API_BIND en .env}:8080"
 
-  # WhatsApp de esta app: su propio Evolution con su base y su cache, como las demas apps del server.
+  # WhatsApp de esta app: su propia instancia de Evolution con su base y su cache.
   evolution:
     image: evoapicloud/evolution-api:v2.3.7
     restart: unless-stopped
     depends_on: [evolution-db, evolution-redis]
     mem_limit: 512m
     environment:
-      SERVER_URL: http://gestor-evolution:8080
+      SERVER_URL: ${EVOLUTION_SERVER_URL:?falta EVOLUTION_SERVER_URL en .env}
       AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY:?falta EVOLUTION_API_KEY en .env}
       DATABASE_ENABLED: "true"
       DATABASE_PROVIDER: postgresql
-      DATABASE_CONNECTION_URI: postgresql://evolution:${EVOLUTION_DB_PASSWORD:?falta EVOLUTION_DB_PASSWORD en .env}@evolution-db:5432/evolution?schema=public
-      DATABASE_CONNECTION_CLIENT_NAME: gestor
+      DATABASE_CONNECTION_URI: postgresql://${EVOLUTION_DB_USER:?falta EVOLUTION_DB_USER en .env}:${EVOLUTION_DB_PASSWORD:?falta EVOLUTION_DB_PASSWORD en .env}@evolution-db:5432/${EVOLUTION_DB_NAME:?falta EVOLUTION_DB_NAME en .env}?schema=public
+      DATABASE_CONNECTION_CLIENT_NAME: ${EVOLUTION_CLIENT_NAME:?falta EVOLUTION_CLIENT_NAME en .env}
       CACHE_REDIS_ENABLED: "true"
       CACHE_REDIS_URI: redis://evolution-redis:6379/1
-      CACHE_REDIS_PREFIX_KEY: gestor
+      CACHE_REDIS_PREFIX_KEY: ${EVOLUTION_REDIS_PREFIX:?falta EVOLUTION_REDIS_PREFIX en .env}
       CACHE_LOCAL_ENABLED: "false"
-      # Cada mensaje que llega se reenvia al workflow de n8n.
+      # Cada mensaje que llega se reenvia al webhook configurado en .env.
       WEBHOOK_GLOBAL_ENABLED: "true"
-      WEBHOOK_GLOBAL_URL: http://n8n:5678/webhook/gestor-whatsapp
+      WEBHOOK_GLOBAL_URL: ${N8N_WEBHOOK_URL:?falta N8N_WEBHOOK_URL en .env}
       WEBHOOK_EVENTS_MESSAGES_UPSERT: "true"
     volumes:
       - evolution-instances:/evolution/instances
     networks:
       default:
       n8n:
-        aliases: [gestor-evolution]
+        aliases:
+          - ${EVOLUTION_ALIAS:?falta EVOLUTION_ALIAS en .env}
     ports:
-      # Solo para escanear el QR desde el manager (http://127.0.0.1:8093/manager).
-      - "127.0.0.1:8093:8080"
+      - "${EVOLUTION_BIND:?falta EVOLUTION_BIND en .env}:8080"
 
   evolution-db:
     image: postgres:16-alpine
     restart: unless-stopped
     mem_limit: 256m
     environment:
-      POSTGRES_DB: evolution
-      POSTGRES_USER: evolution
-      POSTGRES_PASSWORD: ${EVOLUTION_DB_PASSWORD}
+      POSTGRES_DB: ${EVOLUTION_DB_NAME:?falta EVOLUTION_DB_NAME en .env}
+      POSTGRES_USER: ${EVOLUTION_DB_USER:?falta EVOLUTION_DB_USER en .env}
+      POSTGRES_PASSWORD: ${EVOLUTION_DB_PASSWORD:?falta EVOLUTION_DB_PASSWORD en .env}
     volumes:
       - evolution-db:/var/lib/postgresql/data
 
@@ -106,10 +105,9 @@ services:
     mem_limit: 128m
 
 networks:
-  # La red donde vive n8n (proyecto automation). Cambiala con N8N_NETWORK si se llama distinto.
   n8n:
     external: true
-    name: ${N8N_NETWORK:-automation_default}
+    name: ${N8N_NETWORK:?falta N8N_NETWORK en .env}
 
 volumes:
   mysql-data:

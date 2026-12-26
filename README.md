@@ -25,17 +25,14 @@ Una herramienta sencilla y funcional para la gestión de finanzas personales. Di
 
 ## 🐳 Correr en Docker
 
-Crea un `.env` junto al `docker-compose.yml`:
-
-```env
-MYSQL_ROOT_PASSWORD=cambia-esto
-```
+Copia `.env.example` como `.env` junto al `docker-compose.yml` y completa tus credenciales, puertos locales y URLs internas:
 
 ```bash
+cp .env.example .env
 docker compose up -d --build
 ```
 
-Queda en `http://<ip-del-server>:8081`. Usuario inicial: `admin` / `admin123` (creado por `migration_v2.sql`), o crea el tuyo desde la pantalla de acceso.
+Queda escuchando en el bind local que definas en `API_BIND` (detrás de Caddy o Tailscale). Usuario inicial: `admin` / `admin123` (creado por `migration_v2.sql`), o crea el tuyo desde la pantalla de acceso.
 
 ### HTTPS con Tailscale
 
@@ -97,20 +94,11 @@ Los scripts de esquema viven en `docs/sql/` y deben aplicarse en orden sobre `Ge
 
 ## 📲 Avisos y registro por WhatsApp (n8n + Evolution)
 
-El `docker-compose.yml` trae un Evolution propio (`evolution`, con su Postgres y Redis) y cuelga
-la API y Evolution de la red de n8n (`automation_default` por defecto, cámbiala con `N8N_NETWORK`).
+El `docker-compose.yml` trae un Evolution propio (`evolution`, con su Postgres y Redis) y conecta
+la API y Evolution a la red externa de n8n usando las variables definidas en `.env` (`N8N_NETWORK`, `API_ALIAS`, `EVOLUTION_ALIAS`, `EVOLUTION_SERVER_URL`, `N8N_WEBHOOK_URL`).
 
-1. Agrega al `.env` (las llaves con `openssl rand -hex 24`):
-
-   ```env
-   N8N_API_KEY=...          # mínimo 32 caracteres; vacío = acceso de n8n apagado
-   N8N_USUARIO_ID=1         # id en la tabla usuarios de la cuenta que maneja el bot
-   EVOLUTION_API_KEY=...
-   EVOLUTION_DB_PASSWORD=...
-   ```
-
-2. `docker compose up -d --build`, entra a `http://127.0.0.1:8093/manager` (túnel SSH si hace
-   falta), crea la instancia `gestor` y escanea el QR con el número del bot.
+1. Completa en tu `.env` las llaves (generadas con `openssl rand -hex 24`) y URLs internas a partir de `.env.example`.
+2. `docker compose up -d --build`, entra al manager de Evolution en el bind configurado en `EVOLUTION_BIND` (`http://<EVOLUTION_BIND>/manager`, por túnel SSH si hace falta), crea tu instancia y escanea el QR con el número del bot.
 3. En n8n importa `docs/n8n/gestor-whatsapp.json`, llena el bloque de configuración del nodo
    **Gestor** (llaves, `MI_NUMERO`, y opcionalmente `GROQ_API_KEY` para clasificación con IA) y activa el workflow.
 
