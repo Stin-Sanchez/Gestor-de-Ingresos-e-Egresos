@@ -19,16 +19,11 @@ Una herramienta sencilla y funcional para la gestión de finanzas personales. Di
 
 ## 🛠️ Tecnologías
 
-Este repo tiene dos versiones de la misma app:
-
-* **`GestorIngresosEgresos/`** — la app de escritorio original (C# / WinForms).
-* **`GestorIngresosEgresos.Api/`** — la migración a web (ASP.NET Core 9 minimal API + frontend vanilla JS/Bootstrap 5/Chart.js), pensada para correr en un homelab vía Docker. Ver `GestorIngresosEgresos.Api/README.md` para arquitectura y endpoints.
-
-Ambas comparten la misma base de datos MySQL.
+* **`GestorIngresosEgresos.Api/`** — API REST en **ASP.NET Core 9** (minimal API) + frontend **vanilla JS / Bootstrap 5 / Chart.js** servido desde `wwwroot/`, sobre **MySQL 8.4**. Ver `GestorIngresosEgresos.Api/README.md` para arquitectura y endpoints.
 
     <img width="1920" height="1040" alt="image" src="https://github.com/user-attachments/assets/ff88b00c-64dd-4ddc-b365-5cadb530304a" />
 
-## 🐳 Correr la versión web (Docker)
+## 🐳 Correr en Docker
 
 Crea un `.env` junto al `docker-compose.yml`:
 
@@ -83,17 +78,18 @@ docker compose exec mysql mysql -uroot -p GestorIngresosDB \
 
 ## 🗃️ Migraciones
 
-Los scripts de esquema viven en `docs/sql/` y deben aplicarse en orden sobre `GestorIngresosDB` (para la versión web, `docker-compose.yml` ya las aplica automáticamente al crear el contenedor de MySQL):
+Los scripts de esquema viven en `docs/sql/` y deben aplicarse en orden sobre `GestorIngresosDB` (`docker-compose.yml` ya los aplica automáticamente al crear el contenedor de MySQL):
 
 1. `migration.sql`
 2. `migration_v2.sql`
-3. `migration_v3.sql` — agrega la tabla `presupuestos`; requerida para la funcion de presupuestos y tambien para registrar gastos, ya que el guardado de gastos consulta esa tabla.
-4. `migration_v4.sql` — agrega `usuario_id` a `periodos` y `deudas` para aislar los datos entre usuarios (necesario solo para la versión web multiusuario).
+3. `migration_v3.sql` — agrega la tabla `presupuestos`; requerida para la función de presupuestos y también para registrar gastos, ya que el guardado de gastos consulta esa tabla.
+4. `migration_v4.sql` — agrega `usuario_id` a `periodos` y `deudas` para aislar los datos entre usuarios (multiusuario).
 5. `migration_v5.sql` — agrega correo, avatar y segundo factor TOTP a `usuarios`.
 6. `migration_v6.sql` — deudas en dos direcciones (`tipo` en `deudas`, `deuda_id` en `ingresos`).
 7. `migration_v7.sql` — convierte `periodos.sueldo_base` en un ingreso de tipo `SUELDO` y elimina la columna.
 8. `migration_v8.sql` — ciclo de vida del periodo: `dia_corte` y `dias_gracia` en `usuarios`, `reabierto` en `periodos`. Un periodo cerrado pasa a ser solo lectura.
-9. `migration_v9.sql` — agrega `deuda_ampliaciones`: prestar mas sobre una deuda existente sube `monto_original` y queda en el historial.
+9. `migration_v9.sql` — agrega `deuda_ampliaciones`: prestar más sobre una deuda existente sube `monto_original` y queda en el historial.
+10. `migration_v10.sql` — categorías por usuario (`usuario_id` en `categorias_gasto`).
 
 ---
 *Hecho para mantener las finanzas claras, sin complicaciones.*

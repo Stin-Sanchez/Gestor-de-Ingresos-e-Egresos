@@ -2,8 +2,7 @@ using MySql.Data.MySqlClient;
 
 namespace GestorIngresosEgresos.Api.Data;
 
-// Reemplaza al singleton ConexionDB de la app de escritorio: en un servidor web,
-// varias requests concurrentes necesitan su propia conexion, no una compartida.
+// Cada llamada HTTP abre su propia conexion para evitar colisiones entre requests concurrentes.
 public class Db(IConfiguration config)
 {
     private readonly string _connectionString =

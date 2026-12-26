@@ -9,9 +9,8 @@ public partial class UsuarioService(UsuarioRepository repo, TotpService totp, Av
     [GeneratedRegex(@"^[a-zA-Z0-9._-]{3,50}$")] private static partial Regex UsernameValido();
     [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$")] private static partial Regex EmailValido();
 
-    // Verifica con BCrypt; si el usuario aun tiene el hash legacy SHA-256, lo valida con
-    // ese algoritmo y, si coincide, lo re-hashea a BCrypt transparentemente (sin downtime
-    // para cuentas migradas desde la app de escritorio).
+    // Verifica con BCrypt; si el usuario aun tiene un hash legacy SHA-256 (p. ej. el seed
+    // de migration_v2.sql), lo valida y lo re-hashea a BCrypt transparentemente.
     public Usuario? VerificarCredenciales(string username, string password)
     {
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))

@@ -1,8 +1,6 @@
 -- ============================================================
 -- Gestor Financiero Personal — Schema v4
--- Multiusuario real: separa los datos de cada usuario.
--- La app WinForms era single-tenant (todos veian los mismos
--- periodos/deudas). La web si aisla por usuario_id.
+-- Multiusuario real: separa los datos de cada usuario por usuario_id.
 -- Aplicar sobre GestorIngresosDB (schema v3 ya debe existir)
 -- ============================================================
 

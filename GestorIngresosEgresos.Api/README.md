@@ -1,7 +1,6 @@
 # GestorIngresosEgresos.Api
 
-Versión web del gestor de finanzas personales (migrada desde la app WinForms
-`GestorIngresosEgresos/`). Backend ASP.NET Core 9 (minimal API) + frontend
+Gestor de finanzas personales con backend ASP.NET Core 9 (minimal API) + frontend
 vanilla JS/Bootstrap 5/Chart.js servido como archivos estáticos desde
 `wwwroot/`, sin build step.
 
@@ -14,10 +13,10 @@ Browser (wwwroot/: index.html + js/*.js)
 Program.cs (minimal API) ──► Services/*.cs (logica de negocio) ──► Repository/*.cs (ADO.NET) ──► MySQL
 ```
 
-- **Modelo/**: entidades planas, portadas casi sin cambios desde la app de escritorio.
-- **Repository/**: acceso a datos con `MySql.Data` puro (sin ORM), una conexión nueva por llamada (no el singleton que usaba WinForms). Todas las consultas filtran por `usuario_id`, vía columna directa (`periodos`, `deudas`) o `JOIN` a través de `periodo_id`/`gasto_id` para las tablas que cuelgan de esas dos.
-- **Services/**: la lógica de negocio y validaciones que antes vivían en `Controller/*.cs` de WinForms (autoprovisión de periodos, reglas de los "sobres", transacción de abono a deuda, etc.), sin cambios de comportamiento.
-- **Auth**: cookie de sesión (`CookieAuthenticationDefaults`), no JWT. Login verifica primero con BCrypt; si el usuario todavía tiene el hash SHA-256 de la app de escritorio, lo valida con ese algoritmo y lo re-hashea a BCrypt automáticamente (sin invalidar cuentas existentes).
+- **Modelo/**: entidades del dominio (`Periodo`, `Ingreso`, `Gasto`, `Consumo`, `Deuda`, `Usuario`, etc.).
+- **Repository/**: acceso a datos con `MySql.Data` puro (sin ORM), una conexión nueva por llamada. Todas las consultas filtran por `usuario_id`, vía columna directa (`periodos`, `deudas`) o `JOIN` a través de `periodo_id`/`gasto_id` para las tablas que cuelgan de esas dos.
+- **Services/**: lógica de negocio y validaciones (autoprovisión de periodos, reglas de los "sobres", transacción de abono a deuda, etc.).
+- **Auth**: cookie de sesión (`CookieAuthenticationDefaults`), no JWT. Login verifica primero con BCrypt; si el usuario todavía tiene un hash legacy SHA-256 (como el seed inicial de `migration_v2.sql`), lo valida con ese algoritmo y lo re-hashea a BCrypt automáticamente.
 
 ## Configuración
 
