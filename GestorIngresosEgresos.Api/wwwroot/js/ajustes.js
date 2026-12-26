@@ -135,7 +135,7 @@ const VISTAS = {
     <div class="surface">
       <div class="fw-medium px-3 px-md-4 pt-3">Historial</div>
       <div class="table-responsive">
-        <table class="table table-hover tabla-compacta">
+        <table class="table table-hover tabla-periodos">
           <thead><tr><th>Periodo</th><th>Rango</th><th>Estado</th><th style="width:6rem"></th></tr></thead>
           <tbody>
             ${periodos.items.map(filaPeriodo).join("") || `<tr><td colspan="4" class="empty-state">Sin periodos todavía</td></tr>`}
@@ -147,20 +147,20 @@ const VISTAS = {
 
   categorias: () => `
     <div class="surface">
-      <form id="form-categoria" class="d-flex gap-2 p-3 p-md-4 pb-md-3">
+      <form id="form-categoria" class="d-flex align-items-center gap-2 p-3 p-md-4 pb-md-3">
         <label class="visually-hidden" for="in-categoria">Nueva categoría</label>
-        <input type="text" class="form-control" id="in-categoria" maxlength="50" placeholder="Nueva categoría" required>
-        <button class="btn btn-primary btn-sm text-nowrap" type="submit"><i class="bi bi-plus-lg me-1"></i>Agregar</button>
+        <input type="text" class="form-control min-w-0 flex-grow-1" id="in-categoria" maxlength="50" placeholder="Nueva categoría" required>
+        <button class="btn btn-primary btn-sm flex-shrink-0 text-nowrap" type="submit"><i class="bi bi-plus-lg me-1"></i>Agregar</button>
       </form>
       <div class="table-responsive">
-        <table class="table table-hover tabla-compacta">
+        <table class="table table-hover tabla-simple">
           <tbody>
             ${categorias.items.map(c => `
               <tr data-cid="${c.id}">
                 <td>${esc(c.nombre)}</td>
                 <td class="text-end text-nowrap" style="width:6rem">
-                  <button class="btn btn-quiet btn-sm btn-renombrar" aria-label="Renombrar ${esc(c.nombre)}"><i class="bi bi-pencil"></i></button>
-                  <button class="btn btn-quiet btn-sm btn-borrar" aria-label="Borrar ${esc(c.nombre)}"><i class="bi bi-trash"></i></button>
+                  <button class="btn btn-icon btn-renombrar" title="Renombrar" aria-label="Renombrar ${esc(c.nombre)}"><i class="bi bi-pencil"></i></button>
+                  <button class="btn btn-icon danger btn-borrar" title="Eliminar" aria-label="Borrar ${esc(c.nombre)}"><i class="bi bi-trash"></i></button>
                 </td>
               </tr>`).join("") || `<tr><td class="empty-state">Sin categorías</td></tr>`}
           </tbody>

@@ -290,7 +290,7 @@ async function verHistorial(container, d, num = 1) {
   const movimientos = pag.items;
   const body = openModal(`Historial — ${d.nombre}`, `
     <div class="table-responsive">
-      <table class="table table-hover">
+      <table class="table table-hover tabla-compacta">
         <thead><tr><th style="width:5rem">Fecha</th><th>Nota</th><th class="text-end">Monto</th><th style="width:4.5rem"></th></tr></thead>
         <tbody>
           ${movimientos.map(m => `<tr ${m.esAmpliacion ? `data-aid="${m.id}"` : ""}>

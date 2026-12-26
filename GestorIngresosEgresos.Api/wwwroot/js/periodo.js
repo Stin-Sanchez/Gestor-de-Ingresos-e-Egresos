@@ -101,7 +101,7 @@ function vista() {
   return `
     ${cabecera(periodo.nombre)}
 
-    <div class="row g-2 g-sm-3 mt-1 mb-3">
+    <div class="row g-2 g-sm-3 mt-1 mb-2 mb-sm-3">
       ${tile("Saldo", saldo, saldo < 0 ? "text-neg" : "", "col-12 col-sm-4")}
       ${tile("Ingresos", totalIngresos, "text-pos", "col-6 col-sm-4")}
       ${tile("Gastos", totalGastos, "text-neg", "col-6 col-sm-4")}
@@ -112,15 +112,14 @@ function vista() {
     <div class="row g-3">
       <div class="col-12 col-xl-8">
         <div class="surface">
-          <div class="d-flex justify-content-between align-items-center gap-2 p-3 flex-wrap" style="border-bottom:1px solid var(--app-border)">
-            <div class="input-group input-group-sm flex-grow-1" style="max-width:320px">
+          <div class="d-flex flex-column flex-md-row justify-content-between align-items-stretch align-items-md-center gap-2 p-3" style="border-bottom:1px solid var(--app-border)">
+            <div class="input-group input-group-sm buscador-mov">
               <span class="input-group-text bg-transparent" style="border-color:var(--app-border)"><i class="bi bi-search text-muted-app" aria-hidden="true"></i></span>
               <input type="search" class="form-control" id="buscar" placeholder="Buscar…" aria-label="Buscar movimientos">
             </div>
             <div class="d-flex gap-2">
-              <button class="btn btn-quiet btn-sm" id="btn-nuevo-ingreso" ${cerrado() ? "disabled" : ""}><i class="bi bi-plus-lg me-1 text-pos" aria-hidden="true"></i>Ingreso</button>
-              <!-- En movil el egreso lo lleva el boton flotante, en la zona del pulgar. -->
-              <button class="btn btn-primary btn-sm d-none d-md-inline-block" id="btn-nuevo-gasto" ${cerrado() ? "disabled" : ""}><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Egreso</button>
+              <button class="btn btn-quiet btn-sm flex-fill flex-md-grow-0 text-nowrap" id="btn-nuevo-ingreso" ${cerrado() ? "disabled" : ""}><i class="bi bi-plus-lg me-1 text-pos" aria-hidden="true"></i>Ingreso</button>
+              <button class="btn btn-primary btn-sm flex-fill flex-md-grow-0 text-nowrap" id="btn-nuevo-gasto" ${cerrado() ? "disabled" : ""}><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Egreso</button>
             </div>
           </div>
           <div id="filtro-activo"></div>
@@ -134,9 +133,7 @@ function vista() {
           <div id="zona-categorias">${categoriasHtml(totalGastos)}</div>
         </div>
       </div>
-    </div>
-
-    ${cerrado() ? "" : `<button class="btn btn-primary fab d-md-none" id="btn-fab-gasto"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Egreso</button>`}`;
+    </div>`;
 }
 
 function tile(label, valor, clase, col) {
@@ -163,7 +160,7 @@ function ritmoHtml(entro, usado) {
     : pct >= 80 ? `Te queda poco margen: ${money(entro - usado)}.`
     : `Vas bien: te quedan ${money(entro - usado)}.`;
   return `
-    <div class="surface p-3 mb-3 ritmo">
+    <div class="surface p-2 p-sm-3 mb-2 mb-sm-3 ritmo">
       <div class="d-flex justify-content-between align-items-baseline gap-2 flex-wrap" style="font-size:.875rem">
         <span>Usaste el <strong class="numeric">${pct}%</strong> de lo que entró</span>
         <span class="text-muted-app">${mensaje}</span>
@@ -230,13 +227,15 @@ function filaHtml(m) {
     <tr data-id="${m.id}" data-clase="${m.clase}">
       <td class="text-muted-app numeric" style="font-size:.8125rem">${fechaCorta(m.fecha)}</td>
       <td>
-        <div class="d-flex align-items-center gap-2 flex-wrap">
-          <i class="bi ${esIngreso ? "bi-arrow-down-left text-pos" : "bi-arrow-up-right text-neg"}"></i>
-          <span class="text-break">${esc(m.descripcion)}</span>
-          ${etiqueta}
+        <div class="d-flex align-items-start gap-2">
+          <i class="bi ${esIngreso ? "bi-arrow-down-left text-pos" : "bi-arrow-up-right text-neg"} flex-shrink-0 mt-1" aria-hidden="true"></i>
+          <div class="min-w-0">
+            <div class="text-break">${esc(m.descripcion)}</div>
+            ${etiqueta ? `<div class="mt-1">${etiqueta}</div>` : ""}
+          </div>
         </div>
       </td>
-      <td class="text-end numeric fw-medium ${esIngreso ? "text-pos" : ""}">${esIngreso ? "+" : "−"}${money(m.monto)}</td>
+      <td class="text-end numeric fw-medium text-nowrap ${esIngreso ? "text-pos" : ""}">${esIngreso ? "+" : "−"}${money(m.monto)}</td>
       <td class="text-end">
         <span class="row-actions">
           ${ligadoADeuda || cerrado() ? "" : `<button class="btn btn-icon btn-editar" title="Editar" aria-label="Editar ${esc(m.descripcion)}"><i class="bi bi-pencil"></i></button>`}
@@ -295,7 +294,6 @@ function bind(container) {
   bindNav(container);
   container.querySelector("#btn-nuevo-ingreso").onclick = () => formIngreso(container);
   container.querySelector("#btn-nuevo-gasto").onclick = () => formGasto(container);
-  container.querySelector("#btn-fab-gasto")?.addEventListener("click", () => formGasto(container));
 
   // Cada tecla no es una consulta: se espera a que el usuario pare de escribir.
   container.querySelector("#buscar").oninput = (e) => {
