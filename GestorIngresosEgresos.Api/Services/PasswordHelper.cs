@@ -5,8 +5,8 @@ namespace GestorIngresosEgresos.Api.Services;
 
 public static class PasswordHelper
 {
-    // SHA-256 sin salt: como hasheaba la contraseña la app de escritorio. Se mantiene
-    // solo para reconocer credenciales existentes y migrarlas a BCrypt en el primer login.
+    // SHA-256 sin salt (seed inicial de migration_v2.sql y hashes legacy). Se mantiene
+    // para reconocer credenciales existentes y migrarlas a BCrypt en el primer login.
     public static string HashLegacy(string input)
     {
         byte[] bytes = SHA256.HashData(Encoding.UTF8.GetBytes(input));
