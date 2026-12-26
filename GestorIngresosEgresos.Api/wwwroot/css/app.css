@@ -132,14 +132,31 @@ body {
 }
 
 /* ── Ajustes: menu de secciones ───────────────────────────────────────── */
-/* Escritorio: columna a la izquierda. Movil: pestañas deslizables arriba. */
+/* Escritorio: columna a la izquierda. Movil: rejilla visible de 4 secciones sin recortes. */
 .ajustes-layout { display: grid; grid-template-columns: 13rem minmax(0, 40rem); gap: 2rem; align-items: start; }
 .ajustes-nav { position: sticky; top: 1.5rem; }
 .ajustes-nav .nav-link small { display: block; font-size: .75rem; color: var(--app-muted); font-weight: 400; }
 @media (max-width: 767.98px) {
   .ajustes-layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
-  .ajustes-nav { position: static; flex-direction: row !important; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .ajustes-nav .nav-link { white-space: nowrap; }
+  .ajustes-nav {
+    position: static;
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .25rem;
+    padding: .25rem;
+    border-radius: .625rem;
+    background: color-mix(in srgb, var(--app-text) 4%, transparent);
+  }
+  .ajustes-nav .nav-link {
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+    gap: .2rem;
+    padding: .5rem .25rem;
+    font-size: .75rem;
+    min-width: 0;
+  }
+  .ajustes-nav .nav-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
   .ajustes-nav .nav-link small { display: none; }
 }
 
@@ -153,6 +170,12 @@ body {
   font-weight: 600;
   margin-top: .25rem;
 }
+@media (max-width: 575.98px) {
+  .tile { padding: .75rem .875rem; }
+  .tile .tile-value { font-size: 1.25rem; margin-top: .125rem; }
+}
+.buscador-mov { width: 100%; }
+@media (min-width: 768px) { .buscador-mov { max-width: 320px; } }
 
 /* ── Tablas ───────────────────────────────────────────────────────────── */
 .table {
@@ -267,34 +290,64 @@ tr:hover .row-actions, tr:focus-within .row-actions { opacity: 1; }
 .empty-state { color: var(--app-muted); font-size: .875rem; padding: 2rem 0; text-align: center; }
 
 /* ── Tablas en movil ──────────────────────────────────────────────────────
-   Cuatro columnas no caben en un telefono: cada fila pasa a ser una tarjeta de
-   dos por dos (descripcion / monto arriba, fecha / acciones abajo). */
+   Cuatro columnas no caben en un telefono: cada tabla usa una rejilla acorde
+   a su contenido (movimientos/consumos, periodos, o lista simple de 2 columnas). */
 @media (max-width: 575.98px) {
-  .tabla-compacta thead { display: none; }
+  .tabla-compacta thead,
+  .tabla-periodos thead,
+  .tabla-simple thead { display: none; }
 
-  .tabla-compacta tbody tr {
+  .tabla-compacta tbody tr,
+  .tabla-periodos tbody tr {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: .25rem .75rem;
+    gap: .375rem .75rem;
     padding: .75rem;
     border-bottom: 1px solid var(--app-border);
   }
-  .tabla-compacta tbody tr:last-child { border-bottom: 0; }
 
-  .tabla-compacta tbody td {
+  .tabla-simple tbody tr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    padding: .625rem .75rem;
+    border-bottom: 1px solid var(--app-border);
+  }
+
+  .tabla-compacta tbody tr:last-child,
+  .tabla-periodos tbody tr:last-child,
+  .tabla-simple tbody tr:last-child { border-bottom: 0; }
+
+  .tabla-compacta tbody td,
+  .tabla-periodos tbody td,
+  .tabla-simple tbody td {
     border: 0 !important;
     padding: 0 !important;
     min-width: 0;
   }
 
-  /* fecha */        .tabla-compacta tbody td:nth-child(1) { grid-area: 2 / 1; }
-  /* descripcion */  .tabla-compacta tbody td:nth-child(2) { grid-area: 1 / 1; }
-  /* monto */        .tabla-compacta tbody td:nth-child(3) { grid-area: 1 / 2; }
-  /* acciones */     .tabla-compacta tbody td:nth-child(4) { grid-area: 2 / 2; }
+  /* Movimientos y consumos: descripcion/monto arriba, fecha/acciones abajo. */
+  .tabla-compacta tbody td:nth-child(1) { grid-area: 2 / 1; }
+  .tabla-compacta tbody td:nth-child(2) { grid-area: 1 / 1; }
+  .tabla-compacta tbody td:nth-child(3) { grid-area: 1 / 2; align-self: start; }
+  .tabla-compacta tbody td:nth-child(4) { grid-area: 2 / 2; }
+
+  /* Periodos: nombre/estado arriba, rango/boton abajo. */
+  .tabla-periodos tbody td:nth-child(1) { grid-area: 1 / 1; }
+  .tabla-periodos tbody td:nth-child(3) { grid-area: 1 / 2; justify-self: end; }
+  .tabla-periodos tbody td:nth-child(2) { grid-area: 2 / 1; }
+  .tabla-periodos tbody td:nth-child(4) { grid-area: 2 / 2; }
+
+  /* Categorias: nombre a la izquierda (crece), acciones a la derecha (fijas). */
+  .tabla-simple tbody td:nth-child(1) { flex: 1 1 auto; overflow-wrap: anywhere; }
+  .tabla-simple tbody td:nth-child(2) { flex: 0 0 auto; width: auto !important; }
 
   /* La fila de "sin resultados" ocupa el ancho completo, no la rejilla. */
-  .tabla-compacta tbody td[colspan] { grid-column: 1 / -1; }
+  .tabla-compacta tbody td[colspan],
+  .tabla-periodos tbody td[colspan],
+  .tabla-simple tbody td[colspan] { grid-column: 1 / -1; flex: 1 1 100%; }
 }
 
 /* ── Acceso ───────────────────────────────────────────────────────────── */
@@ -402,6 +455,7 @@ button:disabled { cursor: not-allowed; }
 }
 @media (pointer: coarse) {
   .btn-icon, .btn-sm { min-width: 2.75rem; min-height: 2.75rem; }
+  .btn-sm { display: inline-flex; align-items: center; justify-content: center; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -428,44 +482,50 @@ button:disabled { cursor: not-allowed; }
   inset: auto 0 0 0;
   z-index: 1030;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   background: var(--app-sidebar);
   border-top: 1px solid var(--app-border);
   padding-bottom: env(safe-area-inset-bottom);
 }
 .tabbar .nav-link {
+  position: relative;
+  display: flex;
   flex-direction: column;
-  gap: .125rem;
-  padding: .5rem .25rem;
+  align-items: center;
+  justify-content: center;
+  gap: .1875rem;
+  padding: .45rem .25rem;
   min-height: 3.5rem;
   border-radius: 0;
   font-size: .6875rem;
-  justify-content: center;
+  text-align: center;
+  line-height: 1.1;
 }
-.tabbar .nav-link i { font-size: 1.25rem; }
-.tabbar .nav-link.active { background: transparent; }
+.tabbar .nav-link i { font-size: 1.1875rem; line-height: 1; }
+.tabbar .nav-link.active {
+  background: transparent;
+  font-weight: 600;
+}
+.tabbar .nav-link.active::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 22%;
+  right: 22%;
+  height: 2px;
+  border-radius: 0 0 2px 2px;
+  background: var(--app-accent);
+}
 
-/* Espacio para que la barra y el boton flotante no tapen el final de la pagina. */
+/* Espacio para que la barra inferior no tape el final de la pagina. */
 @media (max-width: 767.98px) {
-  #app-view main { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+  #app-view main { padding-bottom: calc(4.75rem + env(safe-area-inset-bottom)); }
   #toast-container {
     top: auto !important;
     bottom: calc(4rem + env(safe-area-inset-bottom));
     left: 0;
     right: 0;
   }
-}
-
-/* Accion principal en movil: registrar un egreso, en la zona del pulgar. */
-.fab {
-  position: fixed;
-  right: 1rem;
-  bottom: calc(4.5rem + env(safe-area-inset-bottom));
-  z-index: 1020;
-  border-radius: 999px;
-  padding: .75rem 1.125rem;
-  font-weight: 500;
-  box-shadow: 0 4px 14px rgb(0 0 0 / .18);
 }
 
 /* ── Ritmo de gasto del periodo ───────────────────────────────────────── */
