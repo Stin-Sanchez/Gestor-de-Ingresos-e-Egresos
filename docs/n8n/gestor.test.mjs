@@ -24,6 +24,9 @@ const categorias = [[1, 'Alimentacion'], [2, 'Transporte'], [3, 'Recargas'], [4,
 const res = s => ({ ...s, disponible: s.limite - s.gastado, porcentaje: s.gastado / s.limite * 100, porcentajeMostrado: Math.floor(s.gastado / s.limite * 100) });
 const helpers = { async httpRequest(o) {
   if (o.url.startsWith('https://api.groq.com/')) {
+    assert.equal(o.returnFullResponse, true, 'Groq debe incluir returnFullResponse: true');
+    assert.equal(o.body.model, 'openai/gpt-oss-20b');
+    assert.equal(o.body.reasoning_effort, 'low');
     if (!groqHandler) throw new Error('groqHandler no configurado');
     return groqHandler(o);
   }
@@ -290,5 +293,14 @@ assert.equal(egresos.at(-1).categoriaNombre, 'Alimentacion');
 // "cambiar a Transporte" coincide exacto con la categoria Transporte (no choca con el sobre)
 assert.equal(await runMem('WhatsApp entrante', msg('cambiar a Transporte')), 'registrado');
 assert.equal(egresos.at(-1).categoriaNombre, 'Transporte');
+
+// 8. Consultas naturales de saldo sin depender de Groq
+reset();
+assert.equal(await run('WhatsApp entrante', msg('¿ Cuánto me queda este mes ?')), 'saldo');
+assert(enviados[0].includes('Te queda:'), enviados[0]);
+assert.equal(await run('WhatsApp entrante', msg('¿Cuánto me queda?')), 'saldo');
+assert.equal(await run('WhatsApp entrante', msg('cuanto tengo')), 'saldo');
+assert.equal(await run('WhatsApp entrante', msg('cuanto gaste en noviembre')), 'saldo');
+assert(enviados[0].includes('Noviembre 2026'), enviados[0]);
 
 console.log('OK harness');
