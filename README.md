@@ -116,7 +116,7 @@ la API y Evolution de la red de n8n (`automation_default` por defecto, cámbiala
 2. `docker compose up -d --build`, entra a `http://127.0.0.1:8093/manager` (túnel SSH si hace
    falta), crea la instancia `gestor` y escanea el QR con el número del bot.
 3. En n8n importa `docs/n8n/gestor-whatsapp.json`, llena el bloque de configuración del nodo
-   **Gestor** (llaves, `MI_NUMERO`) y activa el workflow.
+   **Gestor** (llaves, `MI_NUMERO`, y opcionalmente `GROQ_API_KEY` para clasificación con IA) y activa el workflow.
 
 Qué hace:
 
@@ -124,7 +124,9 @@ Qué hace:
 |---|---|
 | Le escribes `+500 sueldo` | Anota el ingreso (`sueldo`/`quincena` → SUELDO, `extra`/`bono` → EXTRA, lo demás OTRO) y te dice cuánto tienes sin repartir. |
 | Le escribes `50 tacos #caprichos` | Anota el consumo en el sobre y responde cuánto te queda. Si te pasas, la API lo bloquea y te lo dice. |
-| Le escribes `4 taxi` | Egreso directo. Si no te alcanza (o aún no registras ingresos) no lo anota: te dice cuánto te queda y te propone el `+monto` para registrar lo que te entró. |
+| Le escribes `4 taxi`, `53 escritorio`, `infraestructura 10.15$` | Egreso directo (con Groq clasifica lenguaje natural y si hay duda te pregunta con opciones `1`, `2`, `3`; sin Groq usa reglas + historial). Si no alcanza el saldo te avisa sin anotarlo. |
+| Le escribes `sí` / `2` / `no` | Confirma o descarta un gasto pendiente que preguntó dónde iba. |
+| Le escribes `borrar` o `cambiar a Hogar` | Elimina o mueve a otra categoría/sobre el último movimiento anotado. |
 | Le escribes `saldo` | Cuánto entró, cuánto gastaste de verdad, cuánto queda en sobres y sin repartir, y en qué categorías se fue. |
 | Le escribes `sobres` | Cómo vas en cada sobre. |
 | `saldo noviembre`, `sobres octubre` | Lo mismo para un periodo anterior. |

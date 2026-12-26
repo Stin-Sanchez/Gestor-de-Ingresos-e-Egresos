@@ -10,15 +10,33 @@ const EVO = 'http://gestor-evolution:8080';
 const EVO_KEY = 'PEGA_AQUI_EVOLUTION_API_KEY';    // EVOLUTION_API_KEY del .env
 const INSTANCIA = 'gestor';                       // nombre de la instancia creada en el manager
 const MI_NUMERO = '51999999999';                  // tu numero, con codigo de pais, sin +
+const GROQ_API_KEY = 'PEGA_AQUI_GROQ_API_KEY';    // opcional: API key de Groq (gsk_...); si falta, usa reglas
+const GROQ_MODEL = 'llama-3.3-70b-versatile';
 const MARGEN_RITMO = 15;        // puntos de % por encima del avance del mes antes de regañar
 const CATEGORIA_SERVICIOS = 'Servicios basicos';
 const DIA_AVISO_SERVICIOS = 5;  // desde este dia del periodo avisa servicios aun en 0
+const PENDIENTE_TTL_MS = 30 * 60 * 1000;
 
 // ── Utilidades ────────────────────────────────────────────────────────────
 const helpers = this.helpers;
 const memoria = $getWorkflowStaticData('global');
 const plata = n => '$' + Number(n).toFixed(2);
 const normal = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const groqHabilitado = () => Boolean(GROQ_API_KEY && !GROQ_API_KEY.startsWith('PEGA_AQUI'));
+const STOPWORDS = new Set([
+  'de', 'del', 'la', 'el', 'los', 'las', 'en', 'con', 'por', 'para', 'mes',
+  'gasto', 'gaste', 'total', 'pago', 'una', 'uno', 'unos',
+  'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+]);
+const palabrasClave = s => normal(s).split(/[\s/().]+/).filter(w => w.length >= 3 && !STOPWORDS.has(w));
+const textoAyuda = () =>
+  'Esto entiendo:\n' +
+  '• *+500 sueldo* → anoto lo que te entró\n' +
+  '• *4 taxi*, *20 mano de obra #hogar* o *infraestructura 10.15$* → anoto el egreso\n' +
+  '• *saldo* → cuánto entró, gastaste y te queda\n' +
+  '• *sobres* → cómo vas en cada sobre\n' +
+  '• *borrar* o *cambiar a Hogar* → corrige lo último anotado\n' +
+  'Agrega el mes para ver otro periodo: *saldo noviembre*.';
 
 async function api(method, path, body) {
   const r = await helpers.httpRequest({
@@ -96,6 +114,238 @@ async function textoSaldo(periodo) {
     (desglose ? `\n\n*¿En qué se fue?*\n${desglose}` : '');
 }
 
+// ── Opciones, memoria pendiente y correcciones ────────────────────────────
+const opSobre = s => ({ clase: 'sobre', id: s.gastoId, nombre: s.titulo, label: `Sobre ${s.titulo}`, sobre: s });
+const opCat = c => ({ clase: 'categoria', id: c.id, nombre: c.nombre, label: c.nombre, cat: c });
+
+function deduplicarOpciones(lista) {
+  const vistas = new Set();
+  return lista.filter(o => {
+    const k = `${o.clase}:${o.id}`;
+    if (vistas.has(k)) return false;
+    vistas.add(k);
+    return true;
+  });
+}
+
+function pendientesVigentes() {
+  const ahora = $now.toMillis();
+  memoria.pendientes = (memoria.pendientes ?? []).filter(p => p.expira > ahora).slice(0, 10);
+  return memoria.pendientes;
+}
+
+function formatoPendiente(p) {
+  const lines = p.opciones.map((o, i) => `${i + 1}. ${o.label}${i === 0 && p.recomendado ? ' *(recomendado)*' : ''}`);
+  return `🤔 ¿Dónde meto *${plata(p.monto)} (${p.descripcion})*?\n` +
+    lines.join('\n') +
+    `\nResponde *sí* (para 1), el número (*2*), *no*, o dime otro nombre (ej. *#hogar*).`;
+}
+
+async function pedirConfirmacion(monto, descripcion, opciones, recomendado = false) {
+  const limpias = deduplicarOpciones(opciones).slice(0, 4);
+  const item = { monto, descripcion, opciones: limpias, recomendado, expira: $now.toMillis() + PENDIENTE_TTL_MS };
+  const cola = pendientesVigentes();
+  cola.push(item);
+  memoria.pendientes = cola;
+  // Si ya habia uno esperando en cola, avisamos breve para no mezclar hilos; si es el primero, preguntamos directo.
+  if (cola.length === 1) await enviar(formatoPendiente(item));
+  else await enviar(`⏳ Guardado en cola: *${plata(monto)} (${descripcion})*. Responde primero al anterior:\n\n` + formatoPendiente(cola[0]));
+  return 'sin destino';
+}
+
+function extraerMonto(texto) {
+  // Monto al inicio ("50 tacos", "$12.5 pasaje") o al final ("Gasto total de infraestructura 10.15$")
+  let m = texto.match(/^(?:\$|usd)?\s*(\d+(?:[.,]\d{1,2})?)\s*(?:\$|usd)?\s+(.+)$/i);
+  if (m) return { monto: Number(m[1].replace(',', '.')), resto: m[2].trim() };
+  m = texto.match(/^(.+?)\s+(?:\$|usd)?\s*(\d+(?:[.,]\d{1,2})?)\s*(?:\$|usd)?$/i);
+  if (m && /[a-zA-ZÀ-ÿ#]/.test(m[1])) return { monto: Number(m[2].replace(',', '.')), resto: m[1].trim() };
+  return null;
+}
+
+function buscarCoincidencias(texto, sobres, categorias, incluirContains = false) {
+  const q = normal(texto).replace(/^sobre\s+/, '').replace(/^#/, '');
+  if (!q) return [];
+  const exactos = [
+    ...sobres.filter(s => normal(s.titulo) === q).map(opSobre),
+    ...categorias.filter(c => normal(c.nombre) === q).map(opCat),
+  ];
+  if (exactos.length) return deduplicarOpciones(exactos);
+  const prefijos = [
+    ...sobres.filter(s => normal(s.titulo).split(/[\s/]+/).some(w => w.startsWith(q)) || normal(s.titulo).startsWith(q)).map(opSobre),
+    ...categorias.filter(c => normal(c.nombre).startsWith(q)).map(opCat),
+  ];
+  if (prefijos.length || !incluirContains) return deduplicarOpciones(prefijos);
+  return deduplicarOpciones([
+    ...sobres.filter(s => normal(s.titulo).includes(q)).map(opSobre),
+    ...categorias.filter(c => normal(c.nombre).includes(q)).map(opCat),
+  ]);
+}
+
+// Coincidencia segura para texto libre (sin #tag):
+// - Un sobre solo entra automatico si es de 1 palabra clave ("agua"), si coinciden >=2 palabras
+//   del titulo ("comida rufo"), o si coincide una palabra distintiva que no es el primer vocablo generico.
+// - Evita que "5 comida china" caiga en el sobre "Comida de Rufo mes de diciembre".
+function sobreCoincideSinTag(sobre, palabrasDesc) {
+  const palabrasSobre = palabrasClave(sobre.titulo);
+  if (!palabrasSobre.length || !palabrasDesc.length) return false;
+  const hitIndices = palabrasSobre
+    .map((w, idx) => (palabrasDesc.some(d => w.startsWith(d) || d.startsWith(w)) ? idx : -1))
+    .filter(idx => idx !== -1);
+  if (palabrasSobre.length === 1) return hitIndices.length === 1;
+  return hitIndices.length >= 2 || hitIndices.some(idx => idx > 0 && palabrasSobre[idx].length >= 4);
+}
+
+function resolverNombreExacto(nombre, sobres, categorias) {
+  const m = buscarCoincidencias(nombre || '', sobres, categorias, false);
+  return m.length === 1 ? m[0] : null;
+}
+
+function construirOpcionesFallback(sobres, categorias, preferidas = []) {
+  const base = [...preferidas, ...categorias.map(opCat), ...sobres.map(opSobre)];
+  return deduplicarOpciones(base).slice(0, 3);
+}
+
+async function registrarOpcion(periodo, op, monto, descripcion, original, conTip = false) {
+  const resTexto = op.clase === 'sobre'
+    ? await consumo(op.sobre, monto, descripcion || op.nombre)
+    : await egreso(periodo, op.cat, monto, descripcion || op.nombre, original);
+  if (!conTip) return resTexto;
+  const alternativa = op.clase === 'sobre' ? 'Alimentación' : 'Hogar';
+  return `${resTexto}\n💡 Si era otro lado: *cambiar a ${alternativa}* o *borrar*.`;
+}
+
+async function borrarUltimo() {
+  const u = memoria.ultimo;
+  if (!u) {
+    await enviar('No tengo ningún movimiento reciente para borrar.');
+    return 'sin destino';
+  }
+  const ruta = u.clase === 'consumo' ? `/consumos/${u.id}`
+    : u.clase === 'ingreso' ? `/ingresos/${u.id}`
+    : `/gastos/${u.id}`;
+  await api('DELETE', ruta);
+  memoria.ultimo = null;
+  await enviar(`🗑️ Borrado: *${plata(u.monto)}* (${u.descripcion}${u.destinoNombre ? ` — ${u.destinoNombre}` : ''}).`);
+  return 'borrado';
+}
+
+async function cambiarUltimo(destinoTexto, periodo, sobres, categorias) {
+  const u = memoria.ultimo;
+  if (!u) {
+    await enviar('No tengo ningún movimiento reciente para cambiar.');
+    return 'sin destino';
+  }
+  if (u.clase === 'ingreso') {
+    await enviar('Los ingresos no tienen categoría; si te equivocaste usa *borrar* y vuelve a anotarlo.');
+    return 'sin destino';
+  }
+  const matches = buscarCoincidencias(destinoTexto, sobres, categorias, true);
+  if (matches.length !== 1) {
+    const sugeridas = matches.length ? matches : construirOpcionesFallback(sobres, categorias);
+    await enviar(`No quedó claro a qué destino cambiarlo. Prueba con *cambiar a <nombre>*:\n` +
+      sugeridas.slice(0, 4).map(o => `• ${o.label}`).join('\n'));
+    return 'sin destino';
+  }
+  const rutaBorrar = u.clase === 'consumo' ? `/consumos/${u.id}` : `/gastos/${u.id}`;
+  await api('DELETE', rutaBorrar);
+  memoria.ultimo = null;
+  return registrar(() => registrarOpcion(periodo, matches[0], u.monto, u.descripcion, `${u.monto} ${u.descripcion}`, false));
+}
+
+async function resolverPendiente(texto, periodo, sobres, categorias) {
+  const cola = pendientesVigentes();
+  if (!cola.length) return null;
+  const norm = normal(texto).replace(/[¡!¿?.]/g, '');
+  const actual = cola[0];
+
+  if (/^(no|cancelar|omitir|saltar)$/.test(norm)) {
+    cola.shift();
+    memoria.pendientes = cola;
+    await enviar(cola.length ? `Cancelado.\n\n${formatoPendiente(cola[0])}` : 'Cancelado.');
+    return 'cancelado';
+  }
+
+  let elegida = null;
+  if (/^(si|ok|dale|va|confirmo|claro)$/.test(norm)) {
+    elegida = actual.opciones[0];
+  } else if (/^\d+$/.test(norm)) {
+    const idx = Number(norm) - 1;
+    if (idx >= 0 && idx < actual.opciones.length) elegida = actual.opciones[idx];
+  } else if (!extraerMonto(texto) && !/^(saldo|resumen|como voy|sobres|borrar|deshacer)\b/.test(norm)) {
+    // Permite responder directamente con "#hogar" o "hogar" al pendiente actual.
+    const tagMatch = norm.match(/^#?([a-z0-9]+)/);
+    if (tagMatch) {
+      const m = buscarCoincidencias(tagMatch[1], sobres, categorias, false);
+      if (m.length === 1) elegida = m[0];
+    }
+  }
+
+  if (!elegida) return null;
+
+  cola.shift();
+  memoria.pendientes = cola;
+  const estadoReg = await registrar(() => registrarOpcion(periodo, elegida, actual.monto, actual.descripcion, `${actual.monto} ${actual.descripcion}`, false));
+  if (cola.length) await enviar(formatoPendiente(cola[0]));
+  return estadoReg;
+}
+
+// ── Clasificacion con Groq (opcional) y fallback por reglas ───────────────
+async function historialReciente(sobres, categorias) {
+  const ejemplos = [];
+  const vistos = new Set();
+  const recientes = (await api('GET', '/periodos'))
+    .sort((a, b) => b.fechaInicio.localeCompare(a.fechaInicio)).slice(0, 2);
+  for (const p of recientes) {
+    for (const g of await api('GET', `/periodos/${p.id}/gastos`)) {
+      if (g.esSobre || g.esAbono || !g.categoriaId || !g.descripcion) continue;
+      const cat = categorias.find(c => c.id === g.categoriaId)?.nombre;
+      const k = normal(g.descripcion);
+      if (cat && !vistos.has(k)) { vistos.add(k); ejemplos.push(`${g.descripcion} -> ${cat}`); }
+      if (ejemplos.length >= 12) return ejemplos;
+    }
+  }
+  sobres.forEach(s => ejemplos.push(`(sobre) ${s.titulo} [${s.categoriaNombre}]`));
+  return ejemplos.slice(0, 15);
+}
+
+async function clasificarConGroq(texto, sobres, categorias, ejemplos) {
+  if (!groqHabilitado()) return null;
+  const prompt =
+    'Eres el clasificador de un gestor financiero personal en WhatsApp.\n' +
+    'Analiza el mensaje del usuario y devuelve SOLO JSON valido con este formato:\n' +
+    '{"tipo":"egreso|consumo|ingreso|consulta|desconocido","monto":0,"descripcion":"","destino":"","confianza":"alta|media|baja","alternativas":[]}\n\n' +
+    'Reglas:\n' +
+    '- Categorias validas: ' + categorias.map(c => c.nombre).join(', ') + '\n' +
+    '- Sobres activos (presupuestos especificos): ' + (sobres.length ? sobres.map(s => `${s.titulo} (cat ${s.categoriaNombre}, disp $${s.disponible})`).join('; ') : 'ninguno') + '\n' +
+    (ejemplos.length ? '- Costumbres recientes del usuario: ' + ejemplos.join(' | ') + '\n' : '') +
+    '- Usa "consumo" SOLO si el gasto pertenece claramente a un sobre especifico (ej. comida de mascota en sobre de mascota, pasajes en sobre de transporte). Si no, usa "egreso" con la categoria mas logica.\n' +
+    '- "destino" y "alternativas" deben usar nombres EXACTOS de las listas de arriba.\n' +
+    '- Pon "confianza":"alta" cuando el destino sea claro (ej. "53 Escritorio"->Hogar, "10.15$ infraestructura"->Infraestructura, "20 Ventilador"->Hogar). Pon "media" o "baja" si hay ambiguedad real y da 2-3 "alternativas".\n' +
+    '- Si el texto es un numero suelto sin concepto (ej. "9171") o no se entiende si es gasto/ingreso/consulta, devuelve "tipo":"desconocido".';
+
+  try {
+    const r = await helpers.httpRequest({
+      method: 'POST',
+      url: 'https://api.groq.com/openai/v1/chat/completions',
+      json: true,
+      timeout: 8000,
+      ignoreHttpStatusErrors: true,
+      headers: { Authorization: `Bearer ${GROQ_API_KEY}`, 'Content-Type': 'application/json' },
+      body: {
+        model: GROQ_MODEL,
+        temperature: 0,
+        response_format: { type: 'json_object' },
+        messages: [{ role: 'system', content: prompt }, { role: 'user', content: texto }],
+      },
+    });
+    if (r.statusCode >= 400) return null;
+    const raw = r.body?.choices?.[0]?.message?.content;
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 // ── 1. Mensaje entrante: registrar un gasto o responder una consulta ───────
 async function mensajeEntrante(body) {
   const d = body?.data;
@@ -108,8 +358,11 @@ async function mensajeEntrante(body) {
 
   const texto = (d.message?.conversation || d.message?.extendedTextMessage?.text || '').trim();
   if (!texto) return 'ignorado';
-  // Consultas: "saldo", "sobres", con un periodo opcional detras ("saldo noviembre").
-  const consulta = normal(texto).replace(/[?¿!.]/g, '').match(/^(saldo|resumen|como voy|sobres)\s*(.*)$/);
+
+  const norm = normal(texto).replace(/[?¿!.]/g, '');
+
+  // Consultas rapidas: "saldo", "sobres", con un periodo opcional detras ("saldo noviembre").
+  const consulta = norm.match(/^(saldo|resumen|como voy|sobres)\s*(.*)$/);
   if (consulta) {
     const periodo = await periodoPedido(consulta[2]);
     if (!periodo) {
@@ -120,59 +373,96 @@ async function mensajeEntrante(body) {
     return consulta[1] === 'sobres' ? 'sobres' : 'saldo';
   }
 
-  // "+500 sueldo", "+80 extra": registrar lo que entro, sin salir del chat.
-  const ing = texto.match(/^\+\s*(\d+(?:[.,]\d{1,2})?)\s*(.*)$/);
+  // "+500 sueldo", "+$80,50 extra": registrar lo que entro, sin salir del chat.
+  const ing = texto.match(/^\+\s*(?:\$|usd)?\s*(\d+(?:[.,]\d{1,2})?)\s*(?:\$|usd)?\s*(.*)$/i);
   if (ing) return registrar(() => ingreso(Number(ing[1].replace(',', '.')), ing[2].trim()));
-
-  // "50 tacos #caprichos", "12.5 pasaje", "45 agua"
-  const m = texto.match(/^(\d+(?:[.,]\d{1,2})?)\s+(.+)$/);
-  if (!m) {
-    await enviar('Esto entiendo:\n' +
-      '• *+500 sueldo* → anoto lo que te entró\n' +
-      '• *4 taxi* o *20 mano de obra #hogar* → anoto el egreso (si nombras un sobre, sale de ahí)\n' +
-      '• *saldo* → cuánto entró, gastaste y te queda\n' +
-      '• *sobres* → cómo vas en cada sobre\n' +
-      'Agrega el mes para ver otro periodo: *saldo noviembre*.');
-    return 'ayuda';
-  }
-  const monto = Number(m[1].replace(',', '.'));
-  const tag = normal((m[2].match(/#(\S+)/) || [])[1] || '');
-  const descripcion = m[2].replace(/#\S+/g, '').trim();
-  // Con #tag manda el tag; sin tag, cualquier palabra que empiece igual que el nombre.
-  const palabras = tag ? [tag] : normal(descripcion).split(/\s+/).filter(p => p.length >= 3);
-  const coincide = nombre => palabras.some(p => normal(nombre).startsWith(p));
 
   const periodo = await api('GET', '/periodos/actual');
   const [sobres, categorias] = await Promise.all([
     api('GET', `/periodos/${periodo.id}/sobres`), api('GET', '/categorias')]);
 
-  // 1. Si nombra un sobre, se descuenta del sobre.
-  const enSobre = sobres.filter(s => coincide(s.titulo));
-  if (enSobre.length === 1) return registrar(() => consumo(enSobre[0], monto, descripcion || enSobre[0].titulo));
+  // Correcciones sobre el ultimo movimiento ("borrar", "cambiar a Hogar").
+  if (/^(borrar|deshacer|anular|eliminar)$/.test(norm)) return borrarUltimo();
+  const cambio = texto.match(/^(?:cambiar|mover|era|no[,\s]+(?:va\s+)?en)\s+(?:a\s+|en\s+)?(.+)$/i);
+  if (cambio) return cambiarUltimo(cambio[1].trim(), periodo, sobres, categorias);
 
-  // 2. Si no, egreso directo: categoria por nombre ("#hogar", "3 recarga")...
-  let cats = enSobre.length ? [] : categorias.filter(c => coincide(c.nombre));
-  // 3. ...o la que usaste la ultima vez para algo parecido ("4 taxi" -> Transporte).
-  if (!cats.length && !enSobre.length && !tag) {
+  // Respuesta a una pregunta pendiente ("si", "2", "no", "#hogar").
+  const respPend = await resolverPendiente(texto, periodo, sobres, categorias);
+  if (respPend) return respPend;
+
+  const extraido = extraerMonto(texto);
+  const tag = extraido ? normal((extraido.resto.match(/#(\S+)/) || [])[1] || '') : '';
+  const descripcion = extraido ? extraido.resto.replace(/#\S+/g, '').trim() : texto;
+
+  // Si trae #tag explicito, respeta el #tag sin gastar llamada a IA.
+  if (extraido && tag) {
+    const porTag = buscarCoincidencias(tag, sobres, categorias, false);
+    if (porTag.length === 1)
+      return registrar(() => registrarOpcion(periodo, porTag[0], extraido.monto, descripcion || porTag[0].nombre, texto, false));
+    const opciones = porTag.length ? porTag : construirOpcionesFallback(sobres, categorias);
+    return pedirConfirmacion(extraido.monto, descripcion || tag, opciones, false);
+  }
+
+  // Modo hibrido con Groq (si hay API key).
+  if (groqHabilitado()) {
+    const ejemplos = await historialReciente(sobres, categorias);
+    const ia = await clasificarConGroq(texto, sobres, categorias, ejemplos);
+    if (ia) {
+      if (ia.tipo === 'consulta') {
+        await enviar(await textoSaldo(periodo));
+        return 'saldo';
+      }
+      if (ia.tipo === 'desconocido' || !ia.monto || Number(ia.monto) <= 0) {
+        await enviar(`No entendí *"${texto}"*. Mándame monto y concepto (ej: *20 ventilador* o *+500 sueldo*).`);
+        return 'ayuda';
+      }
+      const montoIa = Number(ia.monto);
+      const descIa = (ia.descripcion || descripcion || '').trim() || 'Gasto';
+      if (ia.tipo === 'ingreso') return registrar(() => ingreso(montoIa, descIa));
+      const principal = resolverNombreExacto(ia.destino, sobres, categorias);
+      const alts = (ia.alternativas ?? []).map(a => resolverNombreExacto(a, sobres, categorias)).filter(Boolean);
+      if (principal && ia.confianza === 'alta') {
+        return registrar(() => registrarOpcion(periodo, principal, montoIa, descIa, texto, true));
+      }
+      const opciones = construirOpcionesFallback(sobres, categorias, [principal, ...alts].filter(Boolean));
+      return pedirConfirmacion(montoIa, descIa, opciones, Boolean(principal));
+    }
+  }
+
+  // Reglas deterministicas (tambien sirven de fallback si Groq falla o no esta configurado).
+  if (!extraido) {
+    if (/^\d+(?:[.,]\d{1,2})?$/.test(texto)) {
+      await enviar(`Me mandaste solo el número *"${texto}"*. Dime qué fue (ej: *${texto} ventilador* o *+500 sueldo*).`);
+    } else {
+      await enviar(textoAyuda());
+    }
+    return 'ayuda';
+  }
+
+  const monto = extraido.monto;
+  const palabras = palabrasClave(descripcion);
+  const enSobre = sobres.filter(s => sobreCoincideSinTag(s, palabras));
+  if (enSobre.length === 1)
+    return registrar(() => registrarOpcion(periodo, opSobre(enSobre[0]), monto, descripcion || enSobre[0].titulo, texto, false));
+
+  let cats = enSobre.length ? [] : categorias.filter(c => palabras.some(p => normal(c.nombre).startsWith(p)));
+  if (!cats.length && !enSobre.length) {
     const aprendida = await categoriaAprendida(descripcion, categorias);
     if (aprendida) cats = [aprendida];
   }
   if (cats.length === 1)
-    return registrar(() => egreso(periodo, cats[0], monto, descripcion || cats[0].nombre, texto));
+    return registrar(() => registrarOpcion(periodo, opCat(cats[0]), monto, descripcion || cats[0].nombre, texto, false));
 
-  const opciones = [
-    ...(enSobre.length ? enSobre : cats.length ? [] : sobres).map(s => `• #${etiqueta(s.titulo)} (sobre ${s.titulo})`),
-    ...(enSobre.length ? [] : cats.length ? cats : categorias).map(c => `• #${etiqueta(c.nombre)}`)];
-  await enviar((enSobre.length || cats.length ? '¿En cuál va?' : 'No sé dónde va.') +
-    ` Repite con el #:\n*${m[1]} ${descripcion} #...*\n\n` + opciones.join('\n'));
-  return 'sin destino';
+  const sugerencias = [
+    ...(enSobre.length ? enSobre.map(opSobre) : []),
+    ...(cats.length ? cats.map(opCat) : []),
+  ];
+  return pedirConfirmacion(monto, descripcion, construirOpcionesFallback(sobres, categorias, sugerencias), false);
 }
-
-const etiqueta = nombre => normal(nombre).split(/[\s/]+/)[0];
 
 // Busca en los ultimos 3 periodos un egreso con una palabra en comun y copia su categoria.
 async function categoriaAprendida(descripcion, categorias) {
-  const palabras = normal(descripcion).split(/\s+/).filter(p => p.length >= 4);
+  const palabras = normal(descripcion).split(/\s+/).filter(p => p.length >= 4 && !STOPWORDS.has(p));
   if (!palabras.length) return null;
   const recientes = (await api('GET', '/periodos'))
     .sort((a, b) => b.fechaInicio.localeCompare(a.fechaInicio)).slice(0, 3);
@@ -203,6 +493,7 @@ async function consumo(sobre, monto, descripcion) {
   const r = await api('POST', `/gastos/${sobre.gastoId}/consumos`,
     { monto, fecha: $now.toISODate(), descripcion });
   (memoria.avisados ??= []).push(r.consumo.id);   // el poller no lo vuelve a anunciar
+  memoria.ultimo = { clase: 'consumo', id: r.consumo.id, monto, descripcion, destinoNombre: sobre.titulo };
   const s = await api('GET', `/gastos/${sobre.gastoId}/resumen`);
   return `✅ Anotado ${plata(monto)} en el sobre *${s.titulo}* (${descripcion}).\n${estado(s)}.` +
     (r.aviso ? `\n⚠️ ${r.aviso}` : '');
@@ -235,8 +526,9 @@ async function ingreso(monto, descripcion) {
   const periodo = await api('GET', '/periodos/actual');
   const d = normal(descripcion);
   const tipo = /sueldo|quincena|salario|pago/.test(d) ? 'SUELDO' : /extra|bono/.test(d) ? 'EXTRA' : 'OTRO';
-  await api('POST', `/periodos/${periodo.id}/ingresos`,
+  const creado = await api('POST', `/periodos/${periodo.id}/ingresos`,
     { monto, fecha: $now.toISODate(), descripcion: descripcion || 'Ingreso', tipo });
+  if (creado?.id) memoria.ultimo = { clase: 'ingreso', id: creado.id, periodoId: periodo.id, monto, descripcion: descripcion || 'Ingreso', destinoNombre: tipo };
   return `💰 Anotado: te entraron *${plata(monto)}*${descripcion ? ` (${descripcion})` : ''}.\n` +
     `Ahora tienes *${plata(await disponibleDe(periodo))}* sin repartir este mes.`;
 }
@@ -244,8 +536,9 @@ async function ingreso(monto, descripcion) {
 async function egreso(periodo, cat, monto, descripcion, original) {
   const disponible = await disponibleDe(periodo);
   if (monto > disponible) throw sinFondos(monto, disponible, original);
-  await api('POST', `/periodos/${periodo.id}/gastos`,
+  const creado = await api('POST', `/periodos/${periodo.id}/gastos`,
     { monto, fecha: $now.toISODate(), descripcion, categoriaId: cat.id, esSobre: false });
+  if (creado?.id) memoria.ultimo = { clase: 'egreso', id: creado.id, periodoId: periodo.id, monto, descripcion, destinoNombre: cat.nombre };
   const gastos = await api('GET', `/periodos/${periodo.id}/gastos`);
   const llevas = suma(gastos.filter(g => !g.esSobre && g.categoriaId === cat.id), g => g.monto);
   return `✅ Anotado ${plata(monto)} en *${cat.nombre}* (${descripcion}).\nEste mes llevas ${plata(llevas)} en ${cat.nombre}. ` +
